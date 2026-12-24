@@ -8,14 +8,14 @@ use crate::config::{Config, Mode, Profile, DEFAULT_POOL};
 use crate::lock;
 
 /// Public-wallet-only warning, shown in the wizard.
-pub const WALLET_HINT: &str =
-    "Public XMR address only. Never enter a seed or private key.";
+pub const WALLET_HINT: &str = "Public XMR address only. Never enter a seed or private key.";
 /// HashVault payout threshold warning.
 pub const PAYOUT_WARNING: &str = "HashVault: default payout 0.11 XMR. Lower the threshold in the HashVault dashboard (minimum 0.001 XMR) if hashrate is low.";
 /// Note on the built-in 1% XMRig donation.
 pub const DONATE_NOTE: &str = "XMRig 1% donation is on by default.";
 /// Password lock warning: forgetting it means deleting config.toml.
-pub const LOCK_HINT: &str = "Lock prevents casual Pause/Exit. Forgotten password = delete config.toml.";
+pub const LOCK_HINT: &str =
+    "Lock prevents casual Pause/Exit. Forgotten password = delete config.toml.";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 /// Wizard form entries; separate from Config so cancel is clean.

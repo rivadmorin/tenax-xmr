@@ -212,7 +212,9 @@ impl Config {
         }
         // Zero seconds makes pause-on-active meaningless; must be positive.
         if self.idle_seconds == 0 {
-            return Err(ConfigError("idle_seconds must be greater than 0".to_owned()));
+            return Err(ConfigError(
+                "idle_seconds must be greater than 0".to_owned(),
+            ));
         }
         // Donate percentage: above 100 makes no sense to XMRig.
         if self.donate_level > 100 {
