@@ -9,7 +9,7 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   package:
@@ -53,3 +53,8 @@ jobs:
             dist/tenax-windows-x64.zip
             dist/SHA256SUMS
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create v0.1.0 dist/tenax-windows-x64.zip dist/SHA256SUMS --title "Tenax v0.1.0" --notes "Portable Windows tray miner for Monero (HashVault). Unsigned binary; SmartScreen warning expected. Verify SHA256SUMS before extracting. Not yet Defender-tested on clean Windows." --target ${{ github.sha }} || gh release upload v0.1.0 dist/tenax-windows-x64.zip dist/SHA256SUMS --clobber
