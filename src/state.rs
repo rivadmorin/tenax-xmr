@@ -31,22 +31,25 @@ impl Desired {
         }
     }
 
-    /// Parse the state file contents. Corrupt/unknown = Running: persistent
-    /// is the product default; a corrupt file must not stop mining.
-    pub fn parse(text: &str) -> Self {
-        // Find the desired= line; other lines are ignored (forward-version tolerant).
+    /// Strict parse: only the three known values are valid.
+    pub fn parse_strict(text: &str) -> Option<Self> {
         for line in text.lines() {
             if let Some(value) = line.trim().strip_prefix("desired=") {
                 return match value.trim() {
-                    "paused" => Desired::Paused,
-                    "stopped" => Desired::Stopped,
-                    // running and foreign values both return to mining.
-                    _ => Desired::Running,
+                    "running" => Some(Desired::Running),
+                    "paused" => Some(Desired::Paused),
+                    "stopped" => Some(Desired::Stopped),
+                    _ => None,
                 };
             }
         }
-        // Empty file/no key: treat as a new install, mining runs.
-        Desired::Running
+        None
+    }
+
+    /// Parse the state file contents. Corrupt/unknown = Stopped:
+    /// never invent a desire to mine from a damaged file.
+    pub fn parse(text: &str) -> Self {
+        Self::parse_strict(text).unwrap_or(Desired::Stopped)
     }
 
     /// At startup: only Running may mine on its own.
@@ -56,12 +59,13 @@ impl Desired {
     }
 }
 
-/// Read desired from the app folder; missing file = Running.
+/// Read desired from the app folder; missing file = Running (new
+/// install), corrupt file = Stopped (never invent desire to mine).
 pub fn load(base: &Path) -> Desired {
-    // A read failure is not a fatal error: persistent default is Running.
-    std::fs::read_to_string(base.join("tenax.state"))
-        .map(|text| Desired::parse(&text))
-        .unwrap_or(Desired::Running)
+    match std::fs::read_to_string(base.join("tenax.state")) {
+        Ok(text) => Desired::parse(&text),
+        Err(_) => Desired::Running,
+    }
 }
 
 /// Write desired atomically (tmp + rename): a power loss mid-write
@@ -81,15 +85,15 @@ mod tests {
     use super::*;
 
     #[test]
-    // Round-trip of the three values + tolerance for corrupt/empty/foreign files.
+    // Round-trip of the three values; corrupt/empty/foreign = Stopped.
     fn parse_round_trip_and_tolerant() {
         for desired in [Desired::Running, Desired::Paused, Desired::Stopped] {
             let text = format!("desired={}\n", desired.as_str());
             assert_eq!(Desired::parse(&text), desired);
         }
-        assert_eq!(Desired::parse(""), Desired::Running);
-        assert_eq!(Desired::parse("desired=weird\n"), Desired::Running);
-        assert_eq!(Desired::parse("comment\n"), Desired::Running);
+        assert_eq!(Desired::parse(""), Desired::Stopped);
+        assert_eq!(Desired::parse("desired=weird\n"), Desired::Stopped);
+        assert_eq!(Desired::parse("comment\n"), Desired::Stopped);
     }
 
     #[test]

@@ -190,7 +190,7 @@ impl Supervisor {
             }
             // Pause kills the engine, but the state is distinct from Stop
             // so Resume is valid and the follow-up Exited from the kill is ignored.
-            (State::Running, Event::Pause) => {
+            (State::Running | State::Backoff, Event::Pause) => {
                 self.state = State::Paused;
                 Action::Kill
             }
@@ -202,7 +202,7 @@ impl Supervisor {
             }
             // Stop from an active/backoff state. Kill during Backoff with no child
             // is tolerated by the caller because there is no process to kill.
-            (State::Running | State::Paused | State::Backoff, Event::Stop) => {
+            (State::Running | State::Paused | State::Backoff | State::Failed, Event::Stop) => {
                 self.state = State::Stopped;
                 Action::Kill
             }

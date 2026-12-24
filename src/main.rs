@@ -65,15 +65,23 @@ fn run_tray(scheduled: bool) -> Result<(), String> {
     // Legitimate Exit/autostart-off: the periodic trigger exits at once,
     // without reviving the tray process against the user's decision.
     if scheduled {
-        // Corrupt config: the tray still opens so the backup restore in
-        // App::new can run; only a readable config may order
-        // the scheduled trigger to exit.
-        if let Ok(text) = std::fs::read_to_string(&config_path) {
-            if let Ok(config) = config::Config::parse(&text) {
-                if scheduled_should_exit(true, config.autostart, state::load(&base)) {
-                    return Ok(());
-                }
-            }
+        // Restore a corrupt config from its checksum backup first,
+        // so the Exit/autostart check reads real values. Still
+        // corrupt after restore: scheduled launch exits instead of
+        // bypassing the user's Exit decision.
+        let _ = health::restore_if_corrupt(&config_path, |bytes| {
+            std::str::from_utf8(bytes)
+                .map(|text| config::Config::parse(text).is_ok())
+                .unwrap_or(false)
+        });
+        let Ok(text) = std::fs::read_to_string(&config_path) else {
+            return Ok(());
+        };
+        let Ok(config) = config::Config::parse(&text) else {
+            return Ok(());
+        };
+        if scheduled_should_exit(true, config.autostart, state::load(&base)) {
+            return Ok(());
         }
     }
     // Config ready: hand over to the tray.

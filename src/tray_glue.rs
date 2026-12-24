@@ -106,6 +106,12 @@ impl App {
             &base.join("engine/runtime.json"),
             &crate::engine::xmrig_config_json(&config, API_PORT, &token),
         )?;
+        // Corrupt state restores from the checksum backup if valid.
+        let _ = crate::health::restore_if_corrupt(&base.join("tenax.state"), |bytes| {
+            std::str::from_utf8(bytes)
+                .map(|text| crate::state::Desired::parse_strict(text).is_some())
+                .unwrap_or(false)
+        });
         // The last Desired decides whether mining starts on its own or stays paused.
         let desired = crate::state::load(base);
         // Last valid backup for crash/corrupt-file recovery.
@@ -170,6 +176,9 @@ impl App {
         self.desired = desired;
         if let Err(e) = crate::state::save(&self.base, desired) {
             self.last_error = Some(e);
+        } else {
+            // Fresh backup on every change: never restore a stale desire.
+            let _ = crate::health::backup_file(&self.base.join("tenax.state"));
         }
     }
 
