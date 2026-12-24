@@ -1,0 +1,55 @@
+# Tenax release packaging. Ponytail: one workflow, no installer, no packer.
+# XMRig is fetched at release time from the official repo only, verified
+# against the pinned SHA-256 in packaging/xmrig.pin, never committed.
+name: release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Build tenax (release, no UPX/packer)
+        run: cargo build --release --target x86_64-pc-windows-msvc
+      - name: Fetch + verify pinned XMRig
+        shell: pwsh
+        run: ./packaging/fetch-xmrig.ps1 -OutDir dist/engine
+      - name: Assemble portable archive
+        shell: pwsh
+        run: ./packaging/package.ps1 -Exe target/x86_64-pc-windows-msvc/release/tenax.exe -OutDir dist
+      - name: Checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem dist -Recurse -File | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            $rel = $_.FullName.Substring((Resolve-Path dist).Path.Length + 1) -replace '\\','/'
+            "$h  $rel"
+          } | Set-Content dist/SHA256SUMS -Encoding ascii
+          Get-Content dist/SHA256SUMS
+      - name: Size report + budget gate
+        shell: pwsh
+        run: |
+          $exe = Get-Item dist/tenax/tenax.exe
+          $zip = Get-Item dist/tenax-windows-x64.zip
+          $engine = Get-Item dist/tenax/engine/xmrig.exe
+          "tenax.exe $($exe.Length) bytes" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          "xmrig.exe $($engine.Length) bytes" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          "tenax-windows-x64.zip $($zip.Length) bytes" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          if ($exe.Length -gt 5MB) { throw "tenax.exe over 5MB budget: $($exe.Length)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tenax-windows-x64
+          path: |
+            dist/tenax-windows-x64.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
