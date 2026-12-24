@@ -81,6 +81,7 @@ mod windows {
     use crate::wizard::{DONATE_NOTE, LOCK_HINT, PAYOUT_WARNING, WALLET_HINT};
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
 
     type Hwnd = *mut c_void;
@@ -334,7 +335,13 @@ mod windows {
             // Apply on top of base: fields the wizard does not edit are preserved.
             // 16-byte salt from the runner OS RNG token; failure = shown error.
             let salt = match crate::runner::random_token() {
-                Ok(token) => token[..32].to_owned(),
+                Ok(token) => match token.get(..32) {
+                    Some(salt) => salt.to_owned(),
+                    None => {
+                        show_error(hwnd, "random token too short");
+                        return;
+                    }
+                },
                 Err(e) => {
                     show_error(hwnd, &e);
                     return;
@@ -398,6 +405,27 @@ mod windows {
 
     // Password dialog state: result None = cancelled/not yet OK.
     static PROMPT: Mutex<Option<Option<String>>> = Mutex::new(None);
+    // One modal dialog at a time: nested modal loops dispatch tray
+    // messages, so a second dialog would overwrite PROMPT/STATUS_REFRESH.
+    static DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
+
+    // RAII guard; None when a dialog is already open.
+    struct DialogGuard;
+    impl DialogGuard {
+        fn acquire() -> Option<Self> {
+            // swap returns the previous value; true = already open.
+            if DIALOG_OPEN.swap(true, Ordering::SeqCst) {
+                None
+            } else {
+                Some(Self)
+            }
+        }
+    }
+    impl Drop for DialogGuard {
+        fn drop(&mut self) {
+            DIALOG_OPEN.store(false, Ordering::SeqCst);
+        }
+    }
 
     // SAFETY: called by the OS on the UI thread; hwnd/msg from a valid queue.
     unsafe extern "system" fn prompt_proc(
@@ -440,6 +468,8 @@ mod windows {
 
     /// Small modal-loop password dialog; None if cancelled/creation fails.
     pub fn prompt_password(title: &str) -> Option<String> {
+        // A dialog is already open: fail closed, do not nest.
+        let _guard = DialogGuard::acquire()?;
         // Reset the result before the window is created.
         *PROMPT.lock().unwrap() = None;
         // SAFETY: handles null-checked; wide() alive during FFI calls.
@@ -614,6 +644,10 @@ mod windows {
     where
         F: FnMut() -> Vec<String> + Send + 'static,
     {
+        // A dialog is already open: do not nest modal loops.
+        let Some(_guard) = DialogGuard::acquire() else {
+            return;
+        };
         // Install the callback before the window is created.
         *STATUS_REFRESH.lock().unwrap() = Some(Box::new(refresh));
         // SAFETY: handles null-checked; wide() alive during FFI calls.

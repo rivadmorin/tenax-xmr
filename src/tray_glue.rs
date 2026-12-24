@@ -76,6 +76,7 @@ struct App {
     started_at: Option<Instant>,
     backoff_until: Option<Instant>,
     failed_since: Option<Instant>,
+    exiting: bool,
     ticks: u64,
     watchdog: crate::health::Watchdog,
     last_tip: String,
@@ -127,6 +128,7 @@ impl App {
             started_at: None,
             backoff_until: None,
             failed_since: None,
+            exiting: false,
             ticks: 0,
             watchdog: crate::health::Watchdog::default(),
             last_tip: String::new(),
@@ -295,6 +297,9 @@ impl App {
             && failed_retry_due(want, self.failed_since.map(|t| t.elapsed().as_secs()))
         {
             crate::health::append_log(&self.base, "failed half-open retry");
+            // Reset the cooldown before retrying: a failed retry waits
+            // another full cooldown instead of retrying every tick.
+            self.failed_since = Some(Instant::now());
             self.handle(Event::Start);
         }
         // Reconcile desire vs state; other transitions are not the tick's concern.
@@ -382,6 +387,7 @@ impl App {
     /// Deliberate Exit (through the lock): desired Stopped, a reboot does not
     /// revive mining until the next manual Start.
     pub fn exit(&mut self) {
+        self.exiting = true;
         crate::health::append_log(&self.base, "authorized exit");
         self.set_desired(Desired::Stopped);
         self.handle(Event::Stop);
@@ -426,12 +432,12 @@ impl App {
 }
 
 #[cfg(windows)]
-pub fn run() -> Result<(), String> {
-    windows::run()
+pub fn run(scheduled: bool) -> Result<(), String> {
+    windows::run(scheduled)
 }
 
 #[cfg(not(windows))]
-pub fn run() -> Result<(), String> {
+pub fn run(_scheduled: bool) -> Result<(), String> {
     Err("the Tenax tray is only available on Windows".to_owned())
 }
 
@@ -791,6 +797,7 @@ mod windows {
             }
             // Exit requires the lock; only after passing does DestroyWindow clean up.
             ID_EXIT if unlocked() => {
+                with_app(|app| app.exit());
                 DestroyWindow(hwnd);
             }
             _ => {}
@@ -823,6 +830,7 @@ mod windows {
             WM_COMMAND if w == ID_EXIT => {
                 // The alternative path goes through the lock gate just the same.
                 if unlocked() {
+                    with_app(|app| app.exit());
                     DestroyWindow(hwnd);
                 }
                 0
@@ -859,10 +867,16 @@ mod windows {
                 Shell_NotifyIconW(NIM_ADD, &mut data);
                 0
             }
-            // Exit sequence: timer off, engine stop, icon removed, quit.
+            // Cleanup: timer off, engine stop, icon removed, quit.
+            // Only a lock-verified Exit writes desired Stopped; other
+            // destroys (tray icon failure) keep the user's desire.
             WM_DESTROY => {
                 KillTimer(hwnd, TIMER_ID);
-                with_app(|app| app.exit());
+                with_app(|app| {
+                    if !app.exiting {
+                        app.on_session_end();
+                    }
+                });
                 let mut data = notify_data(hwnd, null_mut(), "");
                 data.u_flags = 0;
                 Shell_NotifyIconW(NIM_DELETE, &mut data);
@@ -875,7 +889,7 @@ mod windows {
     }
 
     /// Run the tray until Exit; error string is display-ready.
-    pub fn run() -> Result<(), String> {
+    pub fn run(scheduled: bool) -> Result<(), String> {
         // Exe folder = config/engine folder; fallback is the working folder.
         let base: PathBuf = std::env::current_exe()
             .ok()
@@ -885,6 +899,11 @@ mod windows {
         let app = match App::new(&base) {
             Ok(app) => app,
             Err(e) => {
+                // Scheduled trigger while the tray already runs: exit
+                // silently instead of a MessageBox every 5 minutes.
+                if scheduled && e.contains("already running") {
+                    return Ok(());
+                }
                 // Tray has no console: the error must be visible, not eprintln.
                 unsafe {
                     let text = wide(&e);

@@ -153,7 +153,7 @@ fn evaluate(inputs: &Inputs<'_>) -> Vec<Check> {
     // --- lock ---
     match inputs.lock_contents {
         // Without a lock the tray is not running; a clean state, not a problem.
-        None => out.push(check(Level::Ok, "no tenax.lock (tray not running)")),
+        None => out.push(check(Level::Ok, "no tenax.lock file (not proof the tray is stopped)")),
         // An existing lock is ambiguous: tray running or crash leftover; do not auto-delete.
         Some(contents) => {
             let pid = contents.trim();
@@ -161,7 +161,7 @@ fn evaluate(inputs: &Inputs<'_>) -> Vec<Check> {
             if !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()) {
                 out.push(check(
                     Level::Ok,
-                    format!("tenax.lock diagnostic PID {pid}; the Windows named mutex lock is released by the OS when the tray dies"),
+                    format!("tenax.lock diagnostic PID {pid}; file presence is not proof the tray is alive, the Windows named mutex is the real lock"),
                 ));
             } else {
                 out.push(check(

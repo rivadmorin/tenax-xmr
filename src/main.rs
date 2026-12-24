@@ -77,7 +77,7 @@ fn run_tray(scheduled: bool) -> Result<(), String> {
         }
     }
     // Config ready: hand over to the tray.
-    tray_glue::run()
+    tray_glue::run(scheduled)
 }
 
 // CLI lock gate for autostart-off/uninstall. Empty lock or

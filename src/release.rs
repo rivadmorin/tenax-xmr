@@ -137,7 +137,7 @@ fn install_registry() -> Result<(), String> {
             "/t",
             "REG_SZ",
             "/d",
-            &format!("\"{}\" tray", exe_path.display()),
+            &format!("\"{}\" tray --scheduled", exe_path.display()),
             "/f",
         ],
     )
@@ -149,7 +149,15 @@ fn install_registry() -> Result<(), String> {
 pub fn set_autostart(enable: bool) -> Result<(), String> {
     if enable {
         // Primary task; registry only if the task fails entirely.
-        install_task().or_else(|_| install_registry())
+        // Task success removes any stale registry fallback so the
+        // two mechanisms never launch the tray together.
+        match install_task() {
+            Ok(()) => {
+                let _ = run_quiet("reg", &["delete", RUN_KEY, "/v", APP, "/f"]);
+                Ok(())
+            }
+            Err(_) => install_registry(),
+        }
     } else {
         // Remove both; one that simply does not exist is not a failure.
         let _ = run_quiet("schtasks", &["/Delete", "/TN", APP, "/F"]);
@@ -259,27 +267,30 @@ pub fn uninstall() -> ExitCode {
     let _ = io::stdin().read_line(&mut answer);
     // Safe default: anything other than exactly y keeps the config.
     let keep_config = !answer.trim().eq_ignore_ascii_case("y");
-    // Delete everything except (optionally) config.toml, then self via cmd.
-    // Sweep the app folder contents one by one.
-    if let Ok(entries) = std::fs::read_dir(&dir) {
-        // Entries that fail to read are skipped, not failing the uninstall.
-        for e in entries.flatten() {
-            let name = e.file_name();
-            // Config is kept according to the user's answer.
-            if keep_config && name == "config.toml" {
-                continue;
-            }
-            // The running exe cannot delete itself: deferred to cmd below.
-            if e.path() == exe().unwrap_or_default() {
-                continue;
-            }
-            // Folders are deleted recursively, regular files directly.
-            let _ = if e.path().is_dir() {
-                std::fs::remove_dir_all(e.path())
-            } else {
-                std::fs::remove_file(e.path())
-            };
-        }
+    // Delete only known Tenax files; unknown files in the folder are
+    // the user's and are never swept away.
+    let known = [
+        "config.toml.bak",
+        "config.toml.bak.sha256",
+        "tenax.state",
+        "tenax.state.bak",
+        "tenax.state.bak.sha256",
+        "tenax.heartbeat",
+        "tenax.lock",
+        "README.md",
+        "config.example.toml",
+        "LICENSE",
+        "SHA256SUMS",
+    ];
+    for name in known {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
+    if !keep_config {
+        let _ = std::fs::remove_file(dir.join("config.toml"));
+    }
+    // Known Tenax directories only.
+    for name in ["engine", "logs"] {
+        let _ = std::fs::remove_dir_all(dir.join(name));
     }
     // A cmd delayed by 2 seconds deletes the exe after this process exits.
     if let Ok(p) = exe() {
