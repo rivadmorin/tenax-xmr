@@ -1,0 +1,21 @@
+[package]
+name = "tenax-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+# Target fuzz tidak ikut workspace/rilis Tenax.
+[workspace]
+
+[[bin]]
+name = "parse_parsers"
+path = "fuzz_targets/parse_parsers.rs"
+test = false
+doc = false
+bench = false

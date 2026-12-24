@@ -1,0 +1,11 @@
+/target
+/config.toml
+/xmrig.json
+/engine/*.exe
+/engine/*.sys
+*.log
+dist/
+tenax.lock
+logs/
+engine/runtime.json
+engine/xmrig.exe

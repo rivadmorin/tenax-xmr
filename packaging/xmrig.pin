@@ -1,0 +1,6 @@
+# Pinned official XMRig release, official xmrig releases page only.
+# version verified 2026-12-24: v6.27.0 (2026-11-23), latest stable.
+# sha256 verified 2026-12-24 from official release SHA256SUMS (asset renamed windows-x64 in 6.27.0).
+version=6.27.0
+asset=xmrig-6.27.0-windows-x64.zip
+sha256=9511d0a00da3e7474e81bd7fb12ad58a8c95853cbd51fdc198fd2a05b6b74f34
