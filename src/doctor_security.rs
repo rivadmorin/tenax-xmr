@@ -160,7 +160,7 @@ fn evaluate(inputs: &Inputs<'_>) -> Vec<Check> {
             // A numeric PID vs foreign contents are distinguished so the deletion advice is right.
             if !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()) {
                 out.push(check(
-                    Level::Ok,
+                    Level::Warn,
                     format!("tenax.lock diagnostic PID {pid}; file presence is not proof the tray is alive, the Windows named mutex is the real lock"),
                 ));
             } else {
