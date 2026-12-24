@@ -19,6 +19,6 @@ lto = "thin"
 codegen-units = 1
 strip = "symbols"
 
-# Fuzz crate terpisah; bukan anggota workspace/rilis.
+# Separate fuzz crate; not a workspace/release member.
 [workspace]
 exclude = ["fuzz"]

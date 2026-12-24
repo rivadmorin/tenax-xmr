@@ -1,23 +1,23 @@
-//! Generator JSON konfigurasi XMRig dari `Config` Tenax.
-//! Tanggung jawab: terjemahan murni config -> JSON (pool, TLS, profil,
-//! pause baterai/idle, HTTP API 127.0.0.1 + token).
-//! Bukan: menulis file/menjalankan proses (runner), validasi (config).
-//! Dependensi: `config` saja. Tanpa I/O, mudah di-test.
-//! Titik ekstensi: opsi XMRig baru = field config dulu, lalu map di sini
-//! + test JSON. Jangan terima string JSON mentah dari user.
+//! XMRig configuration JSON generator from the Tenax `Config`.
+//! Responsibility: pure config -> JSON translation (pool, TLS, profile,
+//! battery/idle pause, HTTP API on 127.0.0.1 + token).
+//! Not: writing files/running processes (runner), validation (config).
+//! Dependencies: `config` only. No I/O, easy to test.
+//! Extension point: a new XMRig option = a config field first, then map it here
+//! + a JSON test. Do not accept raw JSON strings from the user.
 
 use crate::config::{Config, Mode};
 
-/// JSON XMRig lengkap. `api_token` rahasia lokal per start;
-/// hasil hanya untuk runtime.json, jangan log/cetak.
+/// Complete XMRig JSON. `api_token` is a local secret per start;
+/// the result is only for runtime.json, do not log/print it.
 pub fn xmrig_config_json(config: &Config, api_port: u16, api_token: &str) -> String {
-    // Semantik XMRig: false=selalu jalan, angka=detik idle sebelum mulai.
+    // XMRig semantics: false=always run, a number=idle seconds before starting.
     let pause_on_active = match config.mode {
         Mode::Always => "false".to_owned(),
         Mode::Idle => config.idle_seconds.to_string(),
     };
 
-    // Template terkunci: GPU mati, API hanya 127.0.0.1+token+restricted.
+    // Locked template: GPU off, API only on 127.0.0.1+token+restricted.
     format!(
         concat!(
             "{{\n",
@@ -60,7 +60,7 @@ pub fn xmrig_config_json(config: &Config, api_port: u16, api_token: &str) -> Str
 }
 
 fn pool_json(config: &Config, url: &str) -> String {
-    // Algo/coin tetap rx/0-monero; worker jadi pass+rig-id label HashVault.
+    // Algo/coin stay rx/0-monero; worker becomes the pass+rig-id HashVault label.
     format!(
         concat!(
             "{{\"algo\": \"rx/0\", \"coin\": \"monero\", ",
@@ -79,9 +79,9 @@ fn pool_json(config: &Config, url: &str) -> String {
 }
 
 fn fingerprint_json(config: &Config) -> String {
-    // Sudah tervalidasi 64 hex (atau kosong) di Config::validate.
+    // Already validated as 64 hex (or empty) in Config::validate.
     let value = config.tls_fingerprint.trim().to_ascii_lowercase();
-    // Tanpa pinning kirim null; ada fingerprint kirim string lowercase.
+    // Without pinning send null; with a fingerprint send the lowercase string.
     if value.is_empty() {
         "null".to_owned()
     } else {
@@ -90,10 +90,10 @@ fn fingerprint_json(config: &Config) -> String {
 }
 
 fn escape_json(value: &str) -> String {
-    // Escape manual: wallet/worker/token tak boleh merusak struktur JSON.
+    // Manual escaping: wallet/worker/token must not break the JSON structure.
     let mut escaped = String::with_capacity(value.len());
     for ch in value.chars() {
-        // Kutip/backslash/kontrol wajib escape; karakter lain lolos apa adanya.
+        // Quotes/backslashes/control characters must be escaped; other characters pass through as-is.
         match ch {
             '"' => escaped.push_str("\\\""),
             '\\' => escaped.push_str("\\\\"),
@@ -114,14 +114,14 @@ mod tests {
 
     #[test]
     fn generates_hashvault_xmrig_config() {
-        // Profil eco agar hint 25 membuktikan pemetaan profil benar-benar jalan.
+        // Eco profile so hint 25 proves the profile mapping really works.
         let mut config = Config {
             wallet: "4".repeat(95),
             ..Config::default()
         };
         config.profile = Profile::Eco;
 
-        // Assert janji inti: dua pool, hint, pause idle, API localhost.
+        // Assert the core promise: two pools, hint, idle pause, localhost API.
         let json = xmrig_config_json(&config, 18080, "token-test");
         assert!(json.contains("pool.hashvault.pro:443"));
         assert!(json.contains("pool.hashvault.sh:443"));

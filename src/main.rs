@@ -1,10 +1,10 @@
-//! Titik masuk CLI Tenax: routing perintah saja.
-//! Tanggung jawab: daftar modul, folder dasar (folder exe), dispatch
+//! Tenax CLI entry point: command routing only.
+//! Responsibility: module list, base folder (exe folder), dispatch of
 //! `tray`/`doctor`/`config-example`/`autostart-*`/`update`/`uninstall`.
-//! Bukan: logika mining/UI; semua di modul masing-masing.
-//! Dependensi: semua modul (satu-satunya yang boleh tahu semuanya).
-//! Titik ekstensi: perintah baru = cabang match + fungsi di modul pemilik
-//! + baris help + README. Modul baru = `mod` di sini + header `//!`.
+//! Not: mining/UI logic; all of that lives in its own module.
+//! Dependencies: all modules (the only one allowed to know everything).
+//! Extension point: new command = match arm + function in the owning module
+//! + help line + README. New module = `mod` here + `//!` header.
 
 mod config;
 mod doctor;
@@ -17,7 +17,7 @@ mod release;
 mod runner;
 mod state;
 mod tray_glue;
-// winutil hanya FFI Windows; modul lain portabel untuk test/CI.
+// winutil is Windows FFI only; other modules are portable for tests/CI.
 mod window;
 #[cfg(windows)]
 mod winutil;
@@ -26,7 +26,7 @@ mod wizard;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-// Folder exe = folder config/engine; fallback folder kerja.
+// Exe folder = config/engine folder; fallback is the working folder.
 fn base_dir() -> PathBuf {
     std::env::current_exe()
         .ok()
@@ -34,40 +34,40 @@ fn base_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// Peluncuran terjadwal tidak boleh melawan Exit sah/autostart mati.
-/// Manual selalu boleh membuka tray untuk Start lagi. Murni, ter-test.
+/// A scheduled launch must not fight a legitimate Exit/autostart-off.
+/// Manual launch may always open the tray to Start again. Pure, tested.
 fn scheduled_should_exit(scheduled: bool, autostart: bool, desired: state::Desired) -> bool {
-    // Hanya mode terjadwal yang dibatasi; klik manual adalah niat user.
+    // Only scheduled mode is restricted; a manual click is user intent.
     scheduled && (!autostart || desired == state::Desired::Stopped)
 }
 
-// Jalur tray: setup pertama bila perlu, lalu tray.
+// Tray path: first-time setup if needed, then the tray.
 fn run_tray(scheduled: bool) -> Result<(), String> {
     let base = base_dir();
     let config_path = base.join("config.toml");
-    // Task berkala sebelum setup pertama tidak boleh memunculkan wizard.
+    // A periodic task before first-time setup must not pop up the wizard.
     if scheduled && !config_path.exists() {
         return Ok(());
     }
-    // Belum ada config: wizard dulu sebelum tray jalan.
+    // No config yet: wizard first, before the tray runs.
     if !config_path.exists() {
-        // Setup pertama: wizard native, simpan config, baru tray.
+        // First-time setup: native wizard, save config, then tray.
         let Some(config) = window::run_wizard(&config::Config::default())? else {
-            return Ok(()); // dibatalkan user
+            return Ok(()); // cancelled by user
         };
-        // Simpan hasil wizard; gagal simpan = gagal jalan.
+        // Save the wizard result; save failure = run failure.
         config.save(&config_path).map_err(|e| e.to_string())?;
-        // Autostart pilihan wizard dipasang sekali di setup pertama.
+        // The wizard's autostart choice is installed once at first-time setup.
         if config.autostart {
             let _ = release::set_autostart(true);
         }
     }
-    // Exit sah/autostart mati: trigger berkala keluar seketika,
-    // tidak menghidupkan proses tray melawan keputusan user.
+    // Legitimate Exit/autostart-off: the periodic trigger exits at once,
+    // without reviving the tray process against the user's decision.
     if scheduled {
-        // Config rusak: tray tetap dibuka agar restore backup di
-        // App::new bisa jalan; hanya config terbaca yang boleh
-        // memerintahkan trigger terjadwal keluar.
+        // Corrupt config: the tray still opens so the backup restore in
+        // App::new can run; only a readable config may order
+        // the scheduled trigger to exit.
         if let Ok(text) = std::fs::read_to_string(&config_path) {
             if let Ok(config) = config::Config::parse(&text) {
                 if scheduled_should_exit(true, config.autostart, state::load(&base)) {
@@ -76,49 +76,49 @@ fn run_tray(scheduled: bool) -> Result<(), String> {
             }
         }
     }
-    // Config siap: serahkan ke tray.
+    // Config ready: hand over to the tray.
     tray_glue::run()
 }
 
-// Gerbang kunci CLI untuk autostart-off/uninstall. Lock kosong atau
-// config belum ada = izinkan; terisi wajib password stdin benar.
-// Batas: echo stdin terlihat di terminal (ponytail, catat di README).
+// CLI lock gate for autostart-off/uninstall. Empty lock or
+// no config yet = allow; if set, the correct stdin password is required.
+// Limit: stdin echo is visible in the terminal (ponytail, noted in README).
 fn require_lock() -> bool {
-    // Baca config; gagal parse/belum ada bukan urusan gerbang ini.
+    // Read config; parse failure/missing is not this gate's concern.
     let Ok(text) = std::fs::read_to_string(base_dir().join("config.toml")) else {
         return true;
     };
     let Ok(config) = config::Config::parse(&text) else {
         return true;
     };
-    // Belum pasang kunci: izinkan, doctor yang memberi WARN.
+    // No lock set yet: allow; doctor is what issues the WARN.
     if config.lock.is_empty() {
         return true;
     }
-    // Prompt satu baris; password tak dicetak ulang oleh Tenax.
-    eprint!("Password kunci Tenax: ");
+    // One-line prompt; the password is not echoed back by Tenax.
+    eprint!("Tenax lock password: ");
     let mut line = String::new();
     if std::io::stdin().read_line(&mut line).is_err() {
         return false;
     }
-    // Buang newline saja; spasi password user dipertahankan.
+    // Strip only the newline; spaces in the user's password are kept.
     let password = line.trim_end_matches(['\r', '\n']);
     if lock::verify(&config.lock, password) {
         true
     } else {
-        eprintln!("password salah, aksi ditolak");
+        eprintln!("wrong password, action rejected");
         false
     }
 }
 
 fn main() -> ExitCode {
-    // Argumen pertama perintah; --scheduled hanya penanda task Tenax.
+    // First argument is the command; --scheduled only marks the Tenax task.
     let args: Vec<String> = std::env::args().skip(1).collect();
     let scheduled = args.iter().any(|arg| arg == "--scheduled");
     let command = args.into_iter().find(|arg| arg != "--scheduled");
-    // Routing perintah saja; logika ada di modul pemilik masing-masing.
+    // Command routing only; logic lives in each owning module.
     match command.as_deref() {
-        // Tanpa argumen = tray: klik ganda exe langsung jalan.
+        // No argument = tray: double-clicking the exe runs it directly.
         None | Some("tray") => match run_tray(scheduled) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
@@ -126,20 +126,20 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        // Doctor: laporan umum lalu laporan keamanan, satu keluaran.
+        // Doctor: general report then security report, one output.
         Some("doctor") => {
             print!("{}", doctor::report());
             print!("{}", doctor_security::report(&base_dir()));
             ExitCode::SUCCESS
         }
-        // Contoh config ke stdout agar bisa di-pipe ke file.
+        // Example config to stdout so it can be piped to a file.
         Some("config-example") => {
             print!("{}", config::Config::example());
             ExitCode::SUCCESS
         }
-        // Perintah rilis diteruskan apa adanya ke release.
+        // Release commands are forwarded as-is to release.
         Some("autostart-on") => release::autostart(true),
-        // Matikan autostart/uninstall wajib kunci bila terpasang.
+        // Turning autostart off/uninstall requires the lock if set.
         Some("autostart-off") => {
             if require_lock() {
                 release::autostart(false)
@@ -155,16 +155,16 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
-        // Help ringkas: daftar perintah saja.
+        // Brief help: command list only.
         Some("help" | "--help" | "-h") => {
             println!(
-                "Tenax — miner XMR Windows tray\n\nPerintah:\n  tenax tray\n  tenax doctor\n  tenax config-example\n  tenax autostart-on\n  tenax autostart-off\n  tenax update\n  tenax uninstall"
+                "Tenax — Windows tray XMR miner\n\nCommands:\n  tenax tray\n  tenax doctor\n  tenax config-example\n  tenax autostart-on\n  tenax autostart-off\n  tenax update\n  tenax uninstall"
             );
             ExitCode::SUCCESS
         }
-        // Perintah tak dikenal: error + exit gagal, bukan diam.
+        // Unknown command: error + failure exit, not silence.
         Some(other) => {
-            eprintln!("perintah tidak dikenal: {other}");
+            eprintln!("unknown command: {other}");
             ExitCode::FAILURE
         }
     }
@@ -175,7 +175,7 @@ mod tests {
     use super::*;
 
     #[test]
-    // Terjadwal hormati Exit/autostart mati; manual selalu boleh.
+    // Scheduled respects Exit/autostart-off; manual is always allowed.
     fn scheduled_respects_exit_and_autostart() {
         assert!(scheduled_should_exit(true, true, state::Desired::Stopped));
         assert!(scheduled_should_exit(true, false, state::Desired::Running));

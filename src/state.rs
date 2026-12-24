@@ -1,29 +1,29 @@
-//! State persisten keinginan user (desired state) antar restart.
-//! Tanggung jawab: nilai running/paused/stopped, parse/serialize
-//! murni, baca/tulis atomik file `tenax.state` samping config.
-//! Bukan: policy mining (runner) atau autostart OS (release).
-//! Dependensi: std saja (modul daun).
-//! Titik ekstensi: nilai baru = varian + parse/as_str + test di sini,
-//! lalu transisi pemicunya di tray_glue.
+//! Persistent user desired state across restarts.
+//! Responsibility: running/paused/stopped values, pure parse/serialize,
+//! atomic read/write of the `tenax.state` file next to the config.
+//! Not: mining policy (runner) or OS autostart (release).
+//! Dependencies: std only (leaf module).
+//! Extension point: a new value = variant + parse/as_str + test here,
+//! then its triggering transition in tray_glue.
 
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-/// Keinginan user terakhir; inilah yang dipulihkan setelah reboot,
-/// crash, atau shutdown Windows tanpa Exit sengaja.
+/// The user's last desired state; this is what is restored after a reboot,
+/// crash, or Windows shutdown without a deliberate Exit.
 pub enum Desired {
-    /// Mining jalan (tunduk idle/baterai): shutdown/crash = lanjut.
+    /// Mining runs (subject to idle/battery): shutdown/crash = resume.
     Running,
-    /// Pause manual: tetap jeda setelah reboot sampai Resume/Start.
+    /// Manual pause: stays paused after reboot until Resume/Start.
     Paused,
-    /// Exit sengaja (lewat kunci): tetap berhenti sampai Start manual.
+    /// Deliberate Exit (past the lock): stays stopped until manual Start.
     Stopped,
 }
 
 impl Desired {
-    /// Nama stabil di file state; jangan ganti tanpa migrasi parse.
+    /// Stable name in the state file; do not change without a parse migration.
     pub fn as_str(self) -> &'static str {
-        // Satu baris `desired=<nama>`; manusia bisa membaca/memperbaiki.
+        // One `desired=<name>` line; a human can read/fix it.
         match self {
             Desired::Running => "running",
             Desired::Paused => "paused",
@@ -31,49 +31,49 @@ impl Desired {
         }
     }
 
-    /// Parse isi file state. Rusak/tak dikenal = Running: persisten
-    /// adalah default produk, file rusak tak boleh mematikan mining.
+    /// Parse the state file contents. Corrupt/unknown = Running: persistent
+    /// is the product default; a corrupt file must not stop mining.
     pub fn parse(text: &str) -> Self {
-        // Cari baris desired=; baris lain diabaikan (toleran versi depan).
+        // Find the desired= line; other lines are ignored (forward-version tolerant).
         for line in text.lines() {
             if let Some(value) = line.trim().strip_prefix("desired=") {
                 return match value.trim() {
                     "paused" => Desired::Paused,
                     "stopped" => Desired::Stopped,
-                    // running dan nilai asing sama-sama kembali mining.
+                    // running and foreign values both return to mining.
                     _ => Desired::Running,
                 };
             }
         }
-        // File kosong/tanpa kunci: anggap instalasi baru, mining jalan.
+        // Empty file/no key: treat as a new install, mining runs.
         Desired::Running
     }
 
-    /// Awal jalan: hanya Running yang boleh mining sendiri.
+    /// At startup: only Running may mine on its own.
     pub fn user_paused(self) -> bool {
-        // Paused/Stopped sama-sama menahan tick sampai Start/Resume.
+        // Paused/Stopped both hold the tick until Start/Resume.
         self != Desired::Running
     }
 }
 
-/// Baca desired dari folder aplikasi; file belum ada = Running.
+/// Read desired from the app folder; missing file = Running.
 pub fn load(base: &Path) -> Desired {
-    // Gagal baca bukan error fatal: default persisten Running.
+    // A read failure is not a fatal error: persistent default is Running.
     std::fs::read_to_string(base.join("tenax.state"))
         .map(|text| Desired::parse(&text))
         .unwrap_or(Desired::Running)
 }
 
-/// Tulis desired atomik (tmp + rename): mati listrik di tengah tulis
-/// tak meninggalkan file setengah yang salah dibaca sebagai Stopped.
+/// Write desired atomically (tmp + rename): a power loss mid-write
+/// does not leave a half-written file misread as Stopped.
 pub fn save(base: &Path, desired: Desired) -> Result<(), String> {
-    // Tulis ke file sementara di folder yang sama agar rename atomik.
+    // Write to a temporary file in the same folder so the rename is atomic.
     let tmp = base.join("tenax.state.tmp");
     std::fs::write(&tmp, format!("desired={}\n", desired.as_str()))
-        .map_err(|e| format!("gagal menulis state: {e}"))?;
-    // Rename menimpa file lama sekaligus; tak ada jendela file kosong.
+        .map_err(|e| format!("failed to write state: {e}"))?;
+    // The rename overwrites the old file at once; no empty-file window.
     std::fs::rename(&tmp, base.join("tenax.state"))
-        .map_err(|e| format!("gagal menyimpan state: {e}"))
+        .map_err(|e| format!("failed to save state: {e}"))
 }
 
 #[cfg(test)]
@@ -81,19 +81,19 @@ mod tests {
     use super::*;
 
     #[test]
-    // Round-trip tiga nilai + toleransi file rusak/kosong/asing.
+    // Round-trip of the three values + tolerance for corrupt/empty/foreign files.
     fn parse_round_trip_and_tolerant() {
         for desired in [Desired::Running, Desired::Paused, Desired::Stopped] {
             let text = format!("desired={}\n", desired.as_str());
             assert_eq!(Desired::parse(&text), desired);
         }
         assert_eq!(Desired::parse(""), Desired::Running);
-        assert_eq!(Desired::parse("desired=aneh\n"), Desired::Running);
-        assert_eq!(Desired::parse("komentar\n"), Desired::Running);
+        assert_eq!(Desired::parse("desired=weird\n"), Desired::Running);
+        assert_eq!(Desired::parse("comment\n"), Desired::Running);
     }
 
     #[test]
-    // Hanya Running mining sendiri setelah reboot.
+    // Only Running mines on its own after reboot.
     fn only_running_resumes_mining() {
         assert!(!Desired::Running.user_paused());
         assert!(Desired::Paused.user_paused());

@@ -1,9 +1,9 @@
-//! Doctor keamanan: nilai isi file instalasi, tanpa menjalankan engine.
-//! Tanggung jawab: cek pool/TLS/fingerprint, runtime.json lokal, sisa
-//! file terlarang. Logika nilai murni agar ter-test di platform mana pun.
-//! Bukan: mengubah file, Defender, atau menjalankan XMRig.
-//! Dependensi: `config` saja. Pemanggil membaca path dari folder exe.
-//! Titik ekstensi: cek baru = fungsi nilai murni + test, level Ok/Warn/Fail.
+//! Security doctor: evaluates install file contents, without running the engine.
+//! Responsibility: check pool/TLS/fingerprint, local runtime.json, leftover
+//! forbidden files. Pure evaluation logic so it is testable on any platform.
+//! Not: modifying files, Defender, or running XMRig.
+//! Dependencies: `config` only. The caller reads paths from the exe folder.
+//! Extension point: a new check = a pure evaluation function + test, level Ok/Warn/Fail.
 
 use crate::config::{validate_fingerprint, validate_pools, Config};
 
@@ -21,152 +21,152 @@ struct Check {
 }
 
 fn check(level: Level, message: impl Into<String>) -> Check {
-    // Konstruktor ringkas agar tiap cek terbaca level+pesan saja.
+    // Compact constructor so each check reads as level+message only.
     Check {
         level,
         message: message.into(),
     }
 }
 
-/// Semua yang doctor perlu tahu, sudah dibaca pemanggil.
+/// Everything doctor needs to know, already read by the caller.
 #[derive(Default)]
 struct Inputs<'a> {
-    /// Isi config.toml, None bila file tidak ada.
+    /// Contents of config.toml, None if the file does not exist.
     config_toml: Option<&'a str>,
     engine_exists: bool,
-    /// Isi engine/runtime.json, None bila belum pernah start.
+    /// Contents of engine/runtime.json, None if it has never started.
     runtime_json: Option<&'a str>,
-    /// Isi tenax.lock, None bila tidak ada lock.
+    /// Contents of tenax.lock, None if there is no lock.
     lock_contents: Option<&'a str>,
 }
 
 fn evaluate(inputs: &Inputs<'_>) -> Vec<Check> {
-    // Kumpulkan semua cek, jangan early-return: user lihat semua masalah.
+    // Collect all checks, do not early-return: the user sees every problem.
     let mut out = Vec::new();
 
     // --- config + wallet + pool + fingerprint ---
     let config = match inputs.config_toml {
-        // Tanpa config tak ada yang bisa dinilai lanjut; ini Fail, bukan Warn.
+        // Without a config there is nothing further to evaluate; this is Fail, not Warn.
         None => {
             out.push(check(
                 Level::Fail,
-                "config.toml tidak ada; jalankan wizard/config-example lalu isi wallet",
+                "config.toml missing; run the wizard/config-example then fill in the wallet",
             ));
             None
         }
-        // Parse ulang dari teks: doctor tak percaya config yang belum valid.
+        // Re-parse from text: doctor does not trust a config that is not yet valid.
         Some(text) => match Config::parse(text) {
-            // Config valid membuka cek turunan pool/fingerprint di bawah.
+            // A valid config unlocks the derived pool/fingerprint checks below.
             Ok(config) => {
-                out.push(check(Level::Ok, "config.toml valid, format wallet benar"));
+                out.push(check(Level::Ok, "config.toml valid, wallet format correct"));
                 Some(config)
             }
-            // Sebab parse ditampilkan apa adanya agar user bisa perbaiki file.
+            // The parse cause is shown as-is so the user can fix the file.
             Err(e) => {
-                out.push(check(Level::Fail, format!("config.toml tidak valid: {e}")));
+                out.push(check(Level::Fail, format!("config.toml invalid: {e}")));
                 None
             }
         },
     };
 
-    // Cek turunan hanya bila config ada; hindari Fail ganda menyesatkan.
+    // Derived checks only if a config exists; avoid misleading double Fails.
     if let Some(config) = &config {
-        // Allowlist+TLS dinilai ulang di sini walau parse sudah memvalidasi.
+        // Allowlist+TLS are re-evaluated here even though parsing already validated them.
         match validate_pools(config) {
-            Ok(()) => out.push(check(Level::Ok, "pool allowlist HashVault, TLS aktif")),
+            Ok(()) => out.push(check(Level::Ok, "HashVault pool allowlist, TLS active")),
             Err(e) => out.push(check(Level::Fail, e)),
         }
-        // Pinning aktif Ok, kosong Warn (bukan Fail), format rusak Fail.
+        // Active pinning is Ok, empty is Warn (not Fail), broken format is Fail.
         match validate_fingerprint(&config.tls_fingerprint) {
             Ok(Some(_)) => out.push(check(
                 Level::Ok,
-                "tls_fingerprint terisi 64 hex (pinning aktif)",
+                "tls_fingerprint set to 64 hex (pinning active)",
             )),
             Ok(None) => out.push(check(
                 Level::Warn,
-                "tls_fingerprint kosong: validasi sertifikat bawaan XMRig saja, pinning belum aktif",
+                "tls_fingerprint empty: XMRig built-in certificate validation only, pinning not active yet",
             )),
             Err(e) => out.push(check(Level::Fail, e)),
         }
     }
 
     // --- engine ---
-    // Engine hilang = tak bisa mining sama sekali, jadi Fail.
+    // A missing engine = cannot mine at all, so Fail.
     out.push(if inputs.engine_exists {
-        check(Level::Ok, "engine/xmrig.exe ada")
+        check(Level::Ok, "engine/xmrig.exe present")
     } else {
-        check(Level::Fail, "engine/xmrig.exe tidak ada")
+        check(Level::Fail, "engine/xmrig.exe missing")
     });
 
-    // --- runtime.json: basi / menyimpang dari config ---
+    // --- runtime.json: stale / deviating from config ---
     match inputs.runtime_json {
-        // Belum pernah start itu wajar: Warn, bukan Fail.
+        // Never having started is normal: Warn, not Fail.
         None => out.push(check(
             Level::Warn,
-            "engine/runtime.json belum ada (belum pernah start)",
+            "engine/runtime.json missing (never started)",
         )),
-        // Cek substring tanpa parser JSON: cukup deteksi runtime basi/menyimpang.
+        // Substring checks without a JSON parser: enough to detect a stale/deviating runtime.
         Some(json) => {
-            // API terbuka ke jaringan = risiko utama, wajib persis localhost.
+            // An API open to the network is the main risk; it must be exactly localhost.
             if json.contains("\"host\": \"127.0.0.1\"") {
-                out.push(check(Level::Ok, "API engine hanya 127.0.0.1"));
+                out.push(check(Level::Ok, "Engine API only on 127.0.0.1"));
             } else {
                 out.push(check(
                     Level::Fail,
-                    "API engine runtime.json bukan 127.0.0.1",
+                    "Engine API in runtime.json is not 127.0.0.1",
                 ));
             }
-            // Kedua endpoint harus ada; satu saja berarti runtime menyimpang.
+            // Both endpoints must be present; only one means the runtime deviates.
             if json.contains("pool.hashvault.pro:443") && json.contains("pool.hashvault.sh:443") {
-                out.push(check(Level::Ok, "runtime.json pool HashVault"));
+                out.push(check(Level::Ok, "runtime.json HashVault pool"));
             } else {
                 out.push(check(
                     Level::Fail,
-                    "runtime.json pool menyimpang dari allowlist HashVault",
+                    "runtime.json pool deviates from the HashVault allowlist",
                 ));
             }
-            // TLS mati di runtime mengalahkan config bagus; cek file nyatanya.
+            // TLS off in the runtime overrides a good config; check the actual file.
             if json.contains("\"tls\": true") {
-                out.push(check(Level::Ok, "runtime.json TLS aktif"));
+                out.push(check(Level::Ok, "runtime.json TLS active"));
             } else {
-                out.push(check(Level::Fail, "runtime.json TLS tidak aktif"));
+                out.push(check(Level::Fail, "runtime.json TLS not active"));
             }
-            // Wallet runtime beda config = file basi; Warn suruh start ulang.
+            // A runtime wallet differing from config = stale file; Warn to restart.
             if let Some(config) = &config {
                 if json.contains(&config.wallet) {
-                    out.push(check(Level::Ok, "runtime.json wallet cocok config.toml"));
+                    out.push(check(Level::Ok, "runtime.json wallet matches config.toml"));
                 } else {
                     out.push(check(
                         Level::Warn,
-                        "runtime.json wallet beda dari config.toml (basi, start ulang tray)",
+                        "runtime.json wallet differs from config.toml (stale, restart the tray)",
                     ));
                 }
             }
-            // Token lama di file basi tidak berguna setelah tray mati,
-            // tapi file-nya tetap jangan dibagikan.
+            // An old token in a stale file is useless after the tray dies,
+            // but the file itself still must not be shared.
             if json.contains("\"access-token\": \"\"") {
-                out.push(check(Level::Fail, "runtime.json access-token kosong"));
+                out.push(check(Level::Fail, "runtime.json access-token empty"));
             }
         }
     }
 
     // --- lock ---
     match inputs.lock_contents {
-        // Tanpa lock tray tak jalan; keadaan bersih, bukan masalah.
-        None => out.push(check(Level::Ok, "tidak ada tenax.lock (tray tidak jalan)")),
-        // Lock ada ambigu: tray jalan atau sisa crash; jangan hapus otomatis.
+        // Without a lock the tray is not running; a clean state, not a problem.
+        None => out.push(check(Level::Ok, "no tenax.lock (tray not running)")),
+        // An existing lock is ambiguous: tray running or crash leftover; do not auto-delete.
         Some(contents) => {
             let pid = contents.trim();
-            // PID numerik vs isi asing dibedakan agar saran hapusnya tepat.
+            // A numeric PID vs foreign contents are distinguished so the deletion advice is right.
             if !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()) {
                 out.push(check(
                     Level::Ok,
-                    format!("tenax.lock diagnostik PID {pid}; kunci Windows named mutex dilepas OS saat tray mati"),
+                    format!("tenax.lock diagnostic PID {pid}; the Windows named mutex lock is released by the OS when the tray dies"),
                 ));
             } else {
                 out.push(check(
                     Level::Warn,
-                    "tenax.lock diagnostik isi tidak dikenal; kunci Windows named mutex",
+                    "tenax.lock diagnostic contents unknown; Windows named mutex lock",
                 ));
             }
         }
@@ -176,8 +176,8 @@ fn evaluate(inputs: &Inputs<'_>) -> Vec<Check> {
 }
 
 fn render(checks: &[Check]) -> String {
-    // Tag level lebar tetap agar kolom pesan rapi sejajar.
-    let mut text = String::from("Tenax doctor keamanan\n");
+    // Fixed-width level tags so the message column stays neatly aligned.
+    let mut text = String::from("Tenax security doctor\n");
     for c in checks {
         let tag = match c.level {
             Level::Ok => "OK  ",
@@ -189,14 +189,14 @@ fn render(checks: &[Check]) -> String {
     text
 }
 
-/// Baca file dari folder instalasi lalu nilai. Satu-satunya I/O di sini.
-/// Laporan cek keamanan folder instalasi; baca-saja, tanpa engine.
+/// Read files from the install folder, then evaluate. The only I/O here.
+/// Security check report for the install folder; read-only, without the engine.
 pub fn report(base: &std::path::Path) -> String {
-    // I/O tipis: file hilang jadi None, evaluate yang putuskan levelnya.
+    // Thin I/O: a missing file becomes None, evaluate decides its level.
     let config = std::fs::read_to_string(base.join("config.toml")).ok();
     let runtime = std::fs::read_to_string(base.join("engine/runtime.json")).ok();
     let lock = std::fs::read_to_string(base.join("tenax.lock")).ok();
-    // Nilai murni dulu, render belakangan: logika ter-test tanpa file.
+    // Pure evaluation first, rendering later: logic testable without files.
     let checks = evaluate(&Inputs {
         config_toml: config.as_deref(),
         engine_exists: base.join("engine/xmrig.exe").exists(),
@@ -211,12 +211,12 @@ mod tests {
     use super::*;
 
     fn good_config() -> String {
-        // Config minimal valid: sisanya default HashVault.
+        // Minimal valid config: the rest is HashVault defaults.
         format!("wallet = \"{}\"\n", "4".repeat(95))
     }
 
     fn good_runtime() -> String {
-        // Runtime contoh yang lolos semua cek substring.
+        // Example runtime that passes every substring check.
         format!(
             "{{\"http\":{{\"host\": \"127.0.0.1\",\"access-token\": \"abc\"}},\"pools\":[{{\"url\":\"pool.hashvault.pro:443\",\"user\":\"{}\",\"tls\": true}},{{\"url\":\"pool.hashvault.sh:443\",\"tls\": true}}]}}",
             "4".repeat(95)
@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn good_setup_no_fail_fingerprint_warns() {
-        // Setup baik: nol Fail, satu-satunya Warn fingerprint kosong.
+        // Good setup: zero Fail, the only Warn is the empty fingerprint.
         let cfg = good_config();
         let runtime = good_runtime();
         let checks = evaluate(&Inputs {
@@ -242,9 +242,9 @@ mod tests {
 
     #[test]
     fn bad_pool_and_public_api_fail() {
-        // Pool asing+API publik+engine hilang+token kosong wajib Fail.
+        // Foreign pool+public API+missing engine+empty token must Fail.
         let cfg = format!(
-            "wallet = \"{}\"\npool = \"pool.lain.example:443\"\n",
+            "wallet = \"{}\"\npool = \"pool.other.example:443\"\n",
             "4".repeat(95)
         );
         let runtime = "{\"host\": \"0.0.0.0\",\"access-token\": \"\"}";
@@ -257,11 +257,11 @@ mod tests {
         assert!(checks.iter().any(|c| c.level == Level::Fail));
         assert!(checks
             .iter()
-            .any(|c| c.message.contains("pool tidak diizinkan")));
-        assert!(checks.iter().any(|c| c.message.contains("bukan 127.0.0.1")));
+            .any(|c| c.message.contains("pool not allowed")));
+        assert!(checks.iter().any(|c| c.message.contains("not 127.0.0.1")));
         assert!(checks
             .iter()
-            .any(|c| c.message.contains("xmrig.exe tidak ada")));
+            .any(|c| c.message.contains("xmrig.exe missing")));
         assert!(checks
             .iter()
             .any(|c| c.level == Level::Warn && c.message.contains("PID 1234")));
@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn missing_everything_fails_without_panic() {
-        // Semua input kosong harus lapor Fail, bukan panic.
+        // All-empty inputs must report Fail, not panic.
         let checks = evaluate(&Inputs::default());
         assert!(checks.iter().any(|c| c.level == Level::Fail));
         assert!(render(&checks).contains("[FAIL]"));
@@ -277,18 +277,18 @@ mod tests {
 
     #[test]
     fn stale_runtime_wallet_warns() {
-        // Wallet runtime basi+lock asing cukup Warn, bukan Fail.
+        // A stale runtime wallet+foreign lock are Warn only, not Fail.
         let cfg = good_config();
         let runtime = good_runtime().replace(&"4".repeat(95), &"8".repeat(95));
         let checks = evaluate(&Inputs {
             config_toml: Some(&cfg),
             engine_exists: true,
             runtime_json: Some(&runtime),
-            lock_contents: Some("bukan-pid"),
+            lock_contents: Some("not-a-pid"),
         });
         assert!(checks
             .iter()
-            .any(|c| c.level == Level::Warn && c.message.contains("basi")));
-        assert!(checks.iter().any(|c| c.message.contains("tidak dikenal")));
+            .any(|c| c.level == Level::Warn && c.message.contains("stale")));
+        assert!(checks.iter().any(|c| c.message.contains("unknown")));
     }
 }

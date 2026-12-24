@@ -1,58 +1,59 @@
-# Tenax Paket C — Rencana Implementasi Maksimal Guardian
+# Tenax Package C — Maximum Guardian Implementation Plan
 
-Keputusan pemilik: Jumat, 25 Desember 2026 memilih Paket C.
-Paket C mencakup Paket A + B + guardian maksimal. Dikerjakan bertahap
-kecil terverifikasi; tiap tahap CI hijau sebelum tahap berikut diklaim.
-Ponytail ultra prioritas pertama, 26 skill addyosmani proses di bawahnya.
-Bakam 2-4 hanya kirim file ke Bakam utama; GitHub/push/PR/merge/CI
-dipegang maintainer utama. Tanpa dependensi baru tanpa izin eksplisit pemilik.
-Iroh/mesh tidak termasuk tahap ini kecuali pemilik memerintahkan lagi.
+Owner decision: Friday, December 25, 2026, chose Package C.
+Package C covers Package A + B + maximum guardian. It is built in small,
+verified stages; each stage must have green CI before the next stage is
+claimed. Ponytail ultra is the first priority, with the 26 addyosmani skills
+as the process beneath it. Reviewers 2–4 only send files to the lead
+maintainer; GitHub/push/PR/merge/CI are held by the lead maintainer. No new
+dependencies without the owner's explicit permission. Iroh/mesh is not part
+of this stage unless the owner orders it again.
 
-## Kontrak bersama
+## Shared contract
 
-- Desired state tetap sumber kebenaran: running/paused/stopped.
-  Pause tetap jeda, Exit sah tetap berhenti, autostart mati dan
-  uninstall tidak dilawan.
-- Semua aksi Start/Pause/Resume/Exit/repair/update idempotent.
-- File state/config/journal memakai generasi + checksum + tulis atomik.
-- Rahasia tidak masuk log/heartbeat/IPC: wallet penuh, password,
-  hash kunci, token API tidak dicatat.
-- Guardian/supervisor transparan, tercatat, gampang di-uninstall,
-  tanpa admin/service, tanpa mengubah Defender.
-- Job Object XMRig yang sudah ada dipertahankan.
+- Desired state remains the source of truth: running/paused/stopped.
+  Pause stays paused, a legitimate Exit stays stopped, autostart off and
+  uninstall are never fought.
+- Every Start/Pause/Resume/Exit/repair/update action is idempotent.
+- State/config/journal files use generations + checksums + atomic writes.
+- Secrets never enter logs/heartbeat/IPC: full wallet, password, lock hash,
+  and API token are never recorded.
+- Guardian/supervisor are transparent, logged, easy to uninstall, without
+  admin/service, and never change Defender.
+- The existing XMRig Job Object is kept.
 
-## Tahap 1 — Paket A
+## Stage 1 — Package A
 
-- Scheduled Task trigger berkala 5 menit + IgnoreNew.
-- Heartbeat atomik 60 detik + watchdog API/hashrate macet.
-- Backup config/state terakhir valid + checksum.
-- Backoff eksponensial + circuit breaker.
-- Health log berputar + ringkasan doctor.
+- Scheduled Task periodic trigger every 5 minutes + IgnoreNew.
+- Atomic heartbeat every 60 seconds + watchdog for a stuck API/hashrate.
+- Backup of the last valid config/state + checksum.
+- Exponential backoff + circuit breaker.
+- Rotating health log + doctor summary.
 
-## Tahap 2 — Paket B
+## Stage 2 — Package B
 
-- Intent journal Start/Pause/Resume/Exit/update/repair.
-- State A/B generasi/checksum/fsync + mirror registry ringkas.
+- Intent journal for Start/Pause/Resume/Exit/update/repair.
+- State A/B with generation/checksum/fsync + a compact registry mirror.
 - Startup self-test + degraded/safe mode.
-- Kunci perubahan wallet/pool + audit perubahan teredaksi.
-- Circuit breaker per subsistem.
-- Uji kekacauan otomatis untuk state/config/proses/jaringan.
+- Lock on wallet/pool changes + redacted change audit.
+- Circuit breaker per subsystem.
+- Automated chaos tests for state/config/process/network.
 
-## Tahap 3 — Paket C
+## Stage 3 — Package C
 
-- Pisah tray/UI, supervisor mining, guardian.
-- Mutual watchdog + lease/generasi anti split-brain.
-- Adopsi XMRig sehat sesudah tray/supervisor restart.
-- Handover supervisor tanpa membunuh engine.
-- Cache perbaikan offline bertanda tangan/manifest/hash.
-- Rollback A/B versi sehat terakhir.
-- Repair/update transaksional berjurnal.
-- Paket rilis memuat guardian + dokumentasi uninstall.
+- Split tray/UI, mining supervisor, and guardian.
+- Mutual watchdog + lease/generation against split-brain.
+- Adopt a healthy XMRig after a tray/supervisor restart.
+- Supervisor handover without killing the engine.
+- Offline repair cache with signature/manifest/hash.
+- A/B rollback to the last healthy version.
+- Journaled transactional repair/update.
+- Release package includes the guardian + uninstall documentation.
 
-## Gerbang selesai
+## Completion gates
 
-- CI Windows/deny/fuzz hijau.
-- Ukuran tiap binary dilaporkan dan di bawah gerbang yang disepakati.
-- Release artifact terverifikasi isi + checksum.
-- Uji Windows nyata/Defender/visual tetap gerbang terpisah sebelum
-  klaim siap mining.
+- Windows/deny/fuzz CI green.
+- Every binary's size reported and under the agreed gate.
+- Release artifact contents + checksums verified.
+- Real Windows/Defender/visual testing remains a separate gate before any
+  claim of being ready to mine.

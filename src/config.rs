@@ -1,22 +1,22 @@
-//! Konfigurasi Tenax: tipe, default, parser `config.toml`, validasi.
-//! Tanggung jawab: satu sumber kebenaran setting user + allowlist pool
-//! HashVault + fingerprint TLS. Parser subset TOML `kunci = nilai` saja.
-//! Bukan: menjalankan engine, UI, atau menulis config XMRig (engine).
-//! Dependensi: std + `lock` (validasi format kunci; lock modul daun).
-//! Titik ekstensi: field baru = tambah field + kunci parser + `to_toml`
-//! + validasi + contoh di `config.example.toml` + test round-trip.
+//! Tenax configuration: types, defaults, `config.toml` parser, validation.
+//! Responsibility: single source of truth for user settings + HashVault
+//! pool allowlist + TLS fingerprint. Parser for a `key = value` TOML subset only.
+//! Not: running the engine, UI, or writing the XMRig config (engine).
+//! Dependencies: std + `lock` (key format validation; lock is a leaf module).
+//! Extension point: a new field = add the field + parser key + `to_toml`
+//! + validation + example in `config.example.toml` + round-trip test.
 
 use crate::lock;
 use std::fmt;
 use std::path::Path;
 
-/// Pool HashVault utama terkunci (TLS 443).
+/// Locked primary HashVault pool (TLS 443).
 pub const DEFAULT_POOL: &str = "pool.hashvault.pro:443";
-/// Pool HashVault cadangan terkunci (failover resmi .sh).
+/// Locked backup HashVault pool (official .sh failover).
 pub const DEFAULT_POOL_BACKUP: &str = "pool.hashvault.sh:443";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-/// Profil CPU: target thread Hemat/Seimbang/Maksimal.
+/// CPU profile: Eco/Balanced/Max thread target.
 pub enum Profile {
     Eco,
     Balanced,
@@ -24,9 +24,9 @@ pub enum Profile {
 }
 
 impl Profile {
-    /// Hint persen thread untuk XMRig (25/50/100), bukan janji CPU.
+    /// Thread percentage hint for XMRig (25/50/100), not a CPU promise.
     pub fn max_threads_hint(self) -> u8 {
-        // Persen thread kasar per profil; XMRig yang putuskan jumlah nyata.
+        // Rough thread percentage per profile; XMRig decides the actual count.
         match self {
             Self::Eco => 25,
             Self::Balanced => 50,
@@ -34,9 +34,9 @@ impl Profile {
         }
     }
 
-    /// Nama stabil untuk config.toml/UI; jangan ubah tanpa migrasi.
+    /// Stable name for config.toml/UI; do not change without a migration.
     pub fn as_str(self) -> &'static str {
-        // Nama config stabil; ubah di sini berarti migrasi file user lama.
+        // Stable config name; changing it here means migrating old user files.
         match self {
             Self::Eco => "eco",
             Self::Balanced => "balanced",
@@ -46,16 +46,16 @@ impl Profile {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-/// Mode mining: selalu, atau hanya saat user idle.
+/// Mining mode: always, or only while the user is idle.
 pub enum Mode {
     Always,
     Idle,
 }
 
 impl Mode {
-    /// Nama stabil untuk config.toml/UI; jangan ubah tanpa migrasi.
+    /// Stable name for config.toml/UI; do not change without a migration.
     pub fn as_str(self) -> &'static str {
-        // Nama config stabil; ubah di sini berarti migrasi file user lama.
+        // Stable config name; changing it here means migrating old user files.
         match self {
             Self::Always => "always",
             Self::Idle => "idle",
@@ -64,8 +64,8 @@ impl Mode {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-/// Seluruh setting user. Default aman: idle, pause baterai,
-/// autostart nyala (persisten), pool HashVault. Wallet publik saja.
+/// All user settings. Safe defaults: idle, pause on battery,
+/// autostart on (persistent), HashVault pool. Public wallet only.
 pub struct Config {
     pub wallet: String,
     pub worker: String,
@@ -79,13 +79,13 @@ pub struct Config {
     pub pause_on_battery: bool,
     pub autostart: bool,
     pub donate_level: u8,
-    // Kunci password format salt:hash; kosong = belum dipasang.
+    // Password key in salt:hash format; empty = not set yet.
     pub lock: String,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        // Wallet kosong sengaja: wizard wajib isi, default lain aman (idle+baterai).
+        // Empty wallet on purpose: the wizard must fill it, other defaults are safe (idle+battery).
         Self {
             wallet: String::new(),
             worker: "tenax-1".to_owned(),
@@ -97,17 +97,17 @@ impl Default for Config {
             mode: Mode::Idle,
             idle_seconds: 300,
             pause_on_battery: true,
-            // Default persisten: jalan lagi setelah login; wizard bisa matikan.
+            // Persistent by default: runs again after login; the wizard can turn it off.
             autostart: true,
             donate_level: 1,
-            // Kosong sampai wizard pasang password; config lama tetap jalan.
+            // Empty until the wizard sets a password; old configs keep working.
             lock: String::new(),
         }
     }
 }
 
 #[derive(Debug)]
-/// Error parse/validasi/simpan config; pesan siap tampil ke user.
+/// Config parse/validation/save error; message ready to show the user.
 pub struct ConfigError(String);
 
 impl fmt::Display for ConfigError {
@@ -119,26 +119,26 @@ impl fmt::Display for ConfigError {
 impl std::error::Error for ConfigError {}
 
 impl Config {
-    /// Parse subset TOML lalu validasi. Kunci tak dikenal ditolak.
+    /// Parse the TOML subset, then validate. Unknown keys are rejected.
     pub fn parse(input: &str) -> Result<Self, ConfigError> {
-        // Mulai dari default: kunci yang tak ditulis user tetap nilai aman.
+        // Start from defaults: keys the user did not write keep safe values.
         let mut config = Self::default();
 
-        // Per baris agar error bisa tunjuk nomor baris persis.
+        // Line by line so errors can point at the exact line number.
         for (index, raw_line) in input.lines().enumerate() {
             let line = strip_comment(raw_line).trim();
-            // Baris kosong/komentar murni dilewati, bukan error.
+            // Empty/comment-only lines are skipped, not an error.
             if line.is_empty() {
                 continue;
             }
-            // Subset TOML: hanya bentuk kunci = nilai, tanpa tabel/array.
+            // TOML subset: only the key = value form, no tables/arrays.
             let (key, value) = line.split_once('=').ok_or_else(|| {
-                ConfigError(format!("baris {}: format harus kunci = nilai", index + 1))
+                ConfigError(format!("line {}: format must be key = value", index + 1))
             })?;
             let key = key.trim();
             let value = value.trim();
 
-            // Dispatch per kunci ke parser bertipe; tipe salah gagal di baris itu.
+            // Dispatch per key to a typed parser; a wrong type fails on that line.
             match key {
                 "wallet" => config.wallet = parse_string(value, index)?,
                 "worker" => config.worker = parse_string(value, index)?,
@@ -147,27 +147,27 @@ impl Config {
                 "tls" => config.tls = parse_bool(value, index)?,
                 "tls_fingerprint" => config.tls_fingerprint = parse_string(value, index)?,
                 "profile" => {
-                    // Profil tak dikenal ditolak, jangan diam-diam jadi balanced.
+                    // Unknown profiles are rejected, never silently become balanced.
                     config.profile = match parse_string(value, index)?.as_str() {
                         "eco" => Profile::Eco,
                         "balanced" => Profile::Balanced,
                         "max" => Profile::Max,
                         other => {
                             return Err(ConfigError(format!(
-                                "baris {}: profile tidak dikenal: {other}",
+                                "line {}: unknown profile: {other}",
                                 index + 1
                             )))
                         }
                     }
                 }
                 "mode" => {
-                    // Mode tak dikenal ditolak, jangan diam-diam jadi idle.
+                    // Unknown modes are rejected, never silently become idle.
                     config.mode = match parse_string(value, index)?.as_str() {
                         "always" => Mode::Always,
                         "idle" => Mode::Idle,
                         other => {
                             return Err(ConfigError(format!(
-                                "baris {}: mode tidak dikenal: {other}",
+                                "line {}: unknown mode: {other}",
                                 index + 1
                             )))
                         }
@@ -177,62 +177,62 @@ impl Config {
                 "pause_on_battery" => config.pause_on_battery = parse_bool(value, index)?,
                 "autostart" => config.autostart = parse_bool(value, index)?,
                 "donate_level" => config.donate_level = parse_number(value, index)?,
-                // Hanya hash salt:hash; plaintext tak pernah masuk config.
+                // Only a salt:hash hash; plaintext never enters the config.
                 "lock" => config.lock = parse_string(value, index)?,
-                // Fail-closed: kunci asing = typo/versi lain, tolak agar tak terabaikan.
+                // Fail-closed: a foreign key = typo/other version, reject so it is not ignored.
                 other => {
                     return Err(ConfigError(format!(
-                        "baris {}: kunci tidak dikenal: {other}",
+                        "line {}: unknown key: {other}",
                         index + 1
                     )))
                 }
             }
         }
 
-        // Parse sintaks saja belum cukup; cek semantik penuh sebelum dipakai.
+        // Syntax parsing alone is not enough; check full semantics before use.
         config.validate()?;
         Ok(config)
     }
 
-    /// Validasi penuh: wallet, worker, pool allowlist, TLS, fingerprint.
+    /// Full validation: wallet, worker, pool allowlist, TLS, fingerprint.
     pub fn validate(&self) -> Result<(), ConfigError> {
-        // Wallet dicek pertama: salah wallet = hasil mining ke orang lain.
+        // Wallet checked first: a wrong wallet = mining proceeds go to someone else.
         if !valid_wallet(&self.wallet) {
             return Err(ConfigError(
-                "wallet harus alamat XMR publik 95 atau 106 karakter".to_owned(),
+                "wallet must be a public XMR address of 95 or 106 characters".to_owned(),
             ));
         }
-        // Worker jadi label di pool; batasi agar tak kosong/berlebihan.
+        // Worker becomes the pool label; bound it so it is not empty/oversized.
         if self.worker.trim().is_empty() || self.worker.len() > 64 {
-            return Err(ConfigError("worker harus 1-64 karakter".to_owned()));
+            return Err(ConfigError("worker must be 1-64 characters".to_owned()));
         }
-        // Pool kosong dicek cepat; allowlist persisnya di validate_pools.
+        // Empty pool checked quickly; the exact allowlist is in validate_pools.
         if self.pool.trim().is_empty() {
-            return Err(ConfigError("pool tidak boleh kosong".to_owned()));
+            return Err(ConfigError("pool must not be empty".to_owned()));
         }
-        // Nol detik bikin pause-on-active tak bermakna; wajib positif.
+        // Zero seconds makes pause-on-active meaningless; must be positive.
         if self.idle_seconds == 0 {
-            return Err(ConfigError("idle_seconds harus lebih dari 0".to_owned()));
+            return Err(ConfigError("idle_seconds must be greater than 0".to_owned()));
         }
-        // Donate persen: di atas 100 tak masuk akal bagi XMRig.
+        // Donate percentage: above 100 makes no sense to XMRig.
         if self.donate_level > 100 {
-            return Err(ConfigError("donate_level harus 0-100".to_owned()));
+            return Err(ConfigError("donate_level must be 0-100".to_owned()));
         }
-        // Cek keamanan (fingerprint+pool) didelegasikan, error dibungkus satu tipe.
+        // Security checks (fingerprint+pool) are delegated, errors wrapped in one type.
         validate_fingerprint(&self.tls_fingerprint).map_err(ConfigError)?;
         validate_pools(self).map_err(ConfigError)?;
-        // Lock kosong sah (config lama); terisi wajib format salt:hash.
+        // Empty lock is valid (old config); if set, salt:hash format is required.
         if !self.lock.is_empty() && !lock::valid_format(&self.lock) {
             return Err(ConfigError(
-                "lock harus format salt:hash dari wizard".to_owned(),
+                "lock must be in salt:hash format from the wizard".to_owned(),
             ));
         }
         Ok(())
     }
 
-    /// Serialisasi balik ke format yang `parse` terima (round-trip).
+    /// Serialize back to the format `parse` accepts (round-trip).
     pub fn to_toml(&self) -> String {
-        // Urutan field tetap: diff config enak dibaca, string di-escape.
+        // Fixed field order: config diffs stay readable, strings are escaped.
         format!(
             "wallet = {}\nworker = {}\npool = {}\npool_backup = {}\ntls = {}\ntls_fingerprint = {}\nprofile = \"{}\"\nmode = \"{}\"\nidle_seconds = {}\npause_on_battery = {}\nautostart = {}\ndonate_level = {}\nlock = {}\n",
             toml_string(&self.wallet),
@@ -251,94 +251,94 @@ impl Config {
         )
     }
 
-    /// Validasi lalu simpan atomik (.tmp + rename). Efek: tulis file.
+    /// Validate, then save atomically (.tmp + rename). Effect: writes a file.
     pub fn save(&self, path: &Path) -> Result<(), ConfigError> {
-        // Validasi dulu: config rusak jangan pernah sampai tertulis.
+        // Validate first: a broken config must never get written.
         self.validate()?;
-        // Tulis .tmp lalu rename: crash di tengah tak merusak config lama.
+        // Write .tmp then rename: a crash midway does not corrupt the old config.
         let tmp = path.with_extension("toml.tmp");
         std::fs::write(&tmp, self.to_toml())
-            .map_err(|e| ConfigError(format!("gagal menulis {}: {e}", tmp.display())))?;
+            .map_err(|e| ConfigError(format!("failed to write {}: {e}", tmp.display())))?;
         std::fs::rename(&tmp, path)
-            .map_err(|e| ConfigError(format!("gagal menyimpan {}: {e}", path.display())))
+            .map_err(|e| ConfigError(format!("failed to save {}: {e}", path.display())))
     }
 
-    /// Isi `config.example.toml` ter-embed untuk `config-example`.
+    /// Embedded contents of `config.example.toml` for `config-example`.
     pub fn example() -> &'static str {
-        // Embed saat compile: contoh selalu tersedia walau file terpisah hilang.
+        // Embedded at compile time: the example is always available even if the separate file is gone.
         include_str!("../config.example.toml")
     }
 }
 
-/// Pool hanya dua endpoint HashVault terkunci. Config edit tangan yang
-/// menunjuk pool lain ditolak sebelum engine jalan.
+/// Pool is only the two locked HashVault endpoints. A hand-edited config
+/// pointing at another pool is rejected before the engine runs.
 pub fn validate_pools(config: &Config) -> Result<(), String> {
-    // Utama+cadangan sama-sama terkunci; failover bukan celah pool asing.
+    // Primary+backup are both locked; failover is not a foreign-pool loophole.
     for pool in [&config.pool, &config.pool_backup] {
         if pool != DEFAULT_POOL && pool != DEFAULT_POOL_BACKUP {
-            return Err(format!("pool tidak diizinkan: {pool}"));
+            return Err(format!("pool not allowed: {pool}"));
         }
     }
-    // HashVault wajib TLS; plaintext ditolak walau endpoint benar.
+    // HashVault requires TLS; plaintext is rejected even with the right endpoint.
     if !config.tls {
-        return Err("tls harus true untuk pool HashVault".to_owned());
+        return Err("tls must be true for the HashVault pool".to_owned());
     }
     Ok(())
 }
 
-/// Fingerprint TLS opsional: tepat 64 hex (SHA-256). Kosong = tanpa pinning.
+/// Optional TLS fingerprint: exactly 64 hex (SHA-256). Empty = no pinning.
 pub fn validate_fingerprint(value: &str) -> Result<Option<String>, String> {
     let value = value.trim();
-    // Kosong sah: pinning opsional, validasi sertifikat bawaan tetap jalan.
+    // Empty is valid: pinning is optional, built-in certificate validation still runs.
     if value.is_empty() {
         return Ok(None);
     }
-    // Tepat SHA-256 hex; dinormalisasi lowercase agar banding konsisten.
+    // Exactly SHA-256 hex; normalized to lowercase for consistent comparison.
     if value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(Some(value.to_ascii_lowercase()))
     } else {
-        Err("tls_fingerprint harus 64 karakter hex SHA-256".to_owned())
+        Err("tls_fingerprint must be 64 hex SHA-256 characters".to_owned())
     }
 }
 
 fn toml_string(value: &str) -> String {
-    // Escape backslash dulu baru kutip, kalau tidak hasil escape ikut ter-escape.
+    // Escape backslashes first, then quotes, or the escape output gets escaped too.
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 fn strip_comment(line: &str) -> &str {
-    // Lacak konteks string: '#' di dalam kutip bukan awal komentar.
+    // Track string context: '#' inside quotes is not the start of a comment.
     let mut in_string = false;
     let mut escaped = false;
     for (index, ch) in line.char_indices() {
-        // Kutip tak ter-escape buka/tutup string; '#' di luar string potong baris.
+        // An unescaped quote opens/closes a string; '#' outside a string cuts the line.
         match ch {
             '"' if !escaped => in_string = !in_string,
             '#' if !in_string => return &line[..index],
             _ => {}
         }
-        // Backslash ganda bukan escape: status hanya hidup satu karakter.
+        // A double backslash is not an escape: the state lives for one character only.
         escaped = ch == '\\' && !escaped;
     }
     line
 }
 
 fn parse_string(value: &str, line: usize) -> Result<String, ConfigError> {
-    // Wajib berkutip ganda; unescape kutip/backslash hasil to_toml.
+    // Double quotes required; unescape the quotes/backslashes from to_toml.
     let inner = value
         .strip_prefix('"')
         .and_then(|v| v.strip_suffix('"'))
-        .ok_or_else(|| ConfigError(format!("baris {}: nilai harus string", line + 1)))?;
+        .ok_or_else(|| ConfigError(format!("line {}: value must be a string", line + 1)))?;
     Ok(inner.replace("\\\"", "\"").replace("\\\\", "\\"))
 }
 
 fn parse_bool(value: &str, line: usize) -> Result<bool, ConfigError> {
-    // Hanya true/false huruf kecil TOML; 1/yes ditolak agar tak ambigu.
+    // Only lowercase TOML true/false; 1/yes are rejected to avoid ambiguity.
     match value {
         "true" => Ok(true),
         "false" => Ok(false),
         _ => Err(ConfigError(format!(
-            "baris {}: nilai harus true atau false",
+            "line {}: value must be true or false",
             line + 1
         ))),
     }
@@ -348,14 +348,14 @@ fn parse_number<T>(value: &str, line: usize) -> Result<T, ConfigError>
 where
     T: std::str::FromStr,
 {
-    // Generik atas FromStr: u32/u8 sama-sama dapat pesan error seragam.
+    // Generic over FromStr: u32/u8 both get a uniform error message.
     value
         .parse()
-        .map_err(|_| ConfigError(format!("baris {}: nilai harus angka", line + 1)))
+        .map_err(|_| ConfigError(format!("line {}: value must be a number", line + 1)))
 }
 
 fn valid_wallet(wallet: &str) -> bool {
-    // Panjang alamat XMR + alfabet base58 (tanpa 0/O/I/l yang mirip).
+    // XMR address length + base58 alphabet (without look-alike 0/O/I/l).
     matches!(wallet.len(), 95 | 106)
         && wallet
             .bytes()
@@ -367,13 +367,13 @@ mod tests {
     use super::*;
 
     fn wallet() -> String {
-        // Wallet dummy bentuk-valid untuk test, bukan alamat sungguhan.
+        // Shape-valid dummy wallet for tests, not a real address.
         "4".repeat(95)
     }
 
     #[test]
     fn defaults_are_hashvault_balanced_idle() {
-        // Kunci janji default: HashVault, balanced, idle, autostart nyala.
+        // Lock in the default promise: HashVault, balanced, idle, autostart on.
         let config = Config::default();
         assert_eq!(config.pool, DEFAULT_POOL);
         assert_eq!(config.pool_backup, DEFAULT_POOL_BACKUP);
@@ -385,9 +385,9 @@ mod tests {
 
     #[test]
     fn parses_example_shape() {
-        // Bentuk contoh nyata: komentar ekor baris harus ikut terbuang.
+        // Real example shape: a trailing line comment must be discarded too.
         let input = format!(
-            "wallet = \"{}\"\nworker = \"laptop-1\" # komentar\nprofile = \"eco\"\n",
+            "wallet = \"{}\"\nworker = \"laptop-1\" # comment\nprofile = \"eco\"\n",
             wallet()
         );
         let config = Config::parse(&input).unwrap();
@@ -397,7 +397,7 @@ mod tests {
 
     #[test]
     fn toml_round_trip() {
-        // Worker berkutip membuktikan escape to_toml<->parse simetris.
+        // A quoted worker proves to_toml<->parse escaping is symmetric.
         let config = Config {
             wallet: wallet(),
             worker: "laptop \"1\"".to_owned(),
@@ -411,12 +411,12 @@ mod tests {
 
     #[test]
     fn lock_round_trip_and_bad_format_rejected() {
-        // Lock hash ikut round-trip; format rusak ditolak validasi.
+        // The lock hash round-trips; a broken format is rejected by validation.
         let mut config = Config {
             wallet: wallet(),
             ..Config::default()
         };
-        config.lock = crate::lock::hash_password("rahasia-123", "0123456789abcdef0123456789abcdef");
+        config.lock = crate::lock::hash_password("secret-123", "0123456789abcdef0123456789abcdef");
         assert_eq!(Config::parse(&config.to_toml()).unwrap(), config);
         config.lock = "plaintext".to_owned();
         assert!(config.validate().is_err());
@@ -424,7 +424,7 @@ mod tests {
 
     #[test]
     fn rejects_unknown_keys() {
-        // Kunci asing wajib error, bukan diabaikan diam-diam.
+        // A foreign key must error, not be silently ignored.
         let input = format!("wallet = \"{}\"\nunknown = true\n", wallet());
         assert!(Config::parse(&input).is_err());
     }

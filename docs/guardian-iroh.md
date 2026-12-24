@@ -1,93 +1,94 @@
-# Tenax Guardian + Jaringan Iroh — Desain Lengkap
+# Tenax Guardian + Iroh Network — Complete Design
 
-Status: desain, belum diimplementasikan. Tanggal: Jumat, 25 Desember 2026.
-Inspirasi: DashBeam (AGPL-3.0, kodenya tidak disalin) di atas Iroh.
-Keputusan terkunci sebelumnya tetap berlaku: Windows saja, tray wajib,
-pool HashVault saja, tanpa sertifikat OV, ringan dan cepat, kunci password,
-persistence setelah login, Defender tidak boleh false alarm.
+Status: design, not yet implemented. Date: Friday, December 25, 2026.
+Inspiration: DashBeam (AGPL-3.0, its code is not copied) on top of Iroh.
+Previously locked decisions still apply: Windows only, tray mandatory,
+HashVault pool only, no OV certificate, light and fast, password lock,
+persistence after login, Defender must not false-alarm.
 
-## 1. Tujuan dan bukan tujuan
+## 1. Goals and non-goals
 
-Tujuan:
+Goals:
 
-1. Sesama Tenax milik pengguna saling terhubung tanpa server pusat.
-2. Komputer yang Tenax-nya rusak/terhapus tertolong otomatis oleh
-   komputer lain yang sehat.
-3. Update dan perbaikan menyebar antar-perangkat sendiri, terverifikasi.
-4. Status antar-perangkat terlihat: online, versi, mining/pause, hashrate.
+1. The user's own Tenax instances connect to each other without a central server.
+2. A computer whose Tenax is broken/deleted is rescued automatically by
+   another healthy computer.
+3. Updates and repairs spread between the user's own devices, verified.
+4. Cross-device status is visible: online, version, mining/pause, hashrate.
 
-Bukan tujuan:
+Non-goals:
 
-1. Bukan swarm publik. Hanya perangkat pengguna yang ter-pairing.
-2. Bukan remote control. Peer tidak bisa menjalankan perintah apa pun.
-3. Bukan sinkronisasi rahasia. Wallet, password kunci, seed, private key
-   tidak pernah masuk jaringan.
-4. Bukan pengganti backup. Guardian yang ikut terhapus tidak bisa
-   menolong dirinya; itu wilayah installer manual.
-5. Bukan mining terdistribusi. Tiap komputer tetap mining sendiri ke
-   HashVault dengan wallet-nya sendiri.
+1. Not a public swarm. Only the user's paired devices.
+2. Not remote control. A peer cannot run any command.
+3. Not secret synchronization. Wallet, lock password, seed, and private key
+   never enter the network.
+4. Not a backup replacement. A guardian that was also deleted cannot
+   rescue itself; that is manual installer territory.
+5. Not distributed mining. Each computer still mines on its own to
+   HashVault with its own wallet.
 
-## 2. Paradoks pertolongan dan jawabannya
+## 2. The rescue paradox and its answer
 
-App terhapus berarti tidak ada agen yang menerima dan menjalankan
-perbaikan. Karena itu pertolongan otomatis butuh penjaga yang selamat
-dari kerusakan Tenax:
+A deleted app means there is no agent to receive and run a repair. Automatic
+rescue therefore needs a guard that survives Tenax damage:
 
-- `tenax-guardian.exe`: binary kecil terpisah, satu tugas: memastikan
-  Tenax ada, utuh, dan jalan sesuai desired state.
-- Guardian dipasang sekali saat setup pertama, di folder berbeda dari
-  Tenax, dengan Scheduled Task sendiri.
-- Guardian tidak mining, tidak punya UI selain notifikasi dan log.
-- Guardian adalah satu-satunya komponen yang boleh memasang ulang Tenax,
-  dan hanya paket yang lolos verifikasi tanda tangan + hash (bab 7).
+- `tenax-guardian.exe`: a small separate binary with one job: make sure
+  Tenax exists, is intact, and runs according to the desired state.
+- The guardian is installed once during first setup, in a different folder
+  from Tenax, with its own Scheduled Task.
+- The guardian does not mine and has no UI beyond notifications and logs.
+- The guardian is the only component allowed to reinstall Tenax, and only
+  packages that pass signature + hash verification (chapter 7).
 
-Tiga lapis pertahanan, urut dari yang paling sering bekerja:
+Three layers of defense, ordered by how often they do the work:
 
-1. Tenax sehat: update/perbaikan lewat jaringan Tenax sendiri.
-2. Tenax rusak/hilang, guardian hidup: guardian minta paket ke peer,
-   verifikasi, pasang ulang, jalankan.
-3. Guardian ikut hilang: user pasang manual dari zip rilis. Tidak ada
-   jalan otomatis yang jujur di lapis ini.
+1. Tenax healthy: updates/repairs through Tenax's own network.
+2. Tenax broken/missing, guardian alive: the guardian requests a package
+   from a peer, verifies it, reinstalls, and launches it.
+3. Guardian also missing: the user installs manually from the release zip.
+   There is no honest automatic path at this layer.
 
-## 3. Komponen
+## 3. Components
 
 ```text
-Komputer A (sehat)                     Komputer B (rusak)
+Computer A (healthy)                   Computer B (broken)
 +------------------+                   +------------------+
 | tenax.exe        |                   | tenax-guardian   |
-|  tray, mining    |                   |  cek, minta,     |
-|  mesh node       |<--- Iroh QUIC --->|  verifikasi,     |
-| tenax-guardian   |    terenkripsi    |  pasang ulang    |
-|  cek kesehatan   |                   | tenax.exe (baru) |
+|  tray, mining    |                   |  check, request, |
+|  mesh node       |<--- Iroh QUIC --->|  verify,         |
+| tenax-guardian   |    encrypted      |  reinstall       |
+|  health check    |                   | tenax.exe (new)  |
 +------------------+                   +------------------+
         ^                                       ^
-        | relay Iroh hanya bila jalur langsung gagal (ciphertext saja)
+        | Iroh relay only if the direct path fails (ciphertext only)
 ```
 
-### 3.1 tenax.exe (yang sudah ada + mesh)
+### 3.1 tenax.exe (existing + mesh)
 
-- Semua fungsi sekarang tetap: wizard, tray, status, kunci, persistence.
-- Tambahan opsional `mesh`: node Iroh, pairing, presence, seed paket
-  perbaikan, terima update terverifikasi.
-- Mesh mati secara default sampai user menyalakan dan pairing perangkat
-  pertama. Mining tidak bergantung mesh.
+- All current functions stay: wizard, tray, status, lock, persistence.
+- Optional `mesh` addition: Iroh node, pairing, presence, seeding repair
+  packages, receiving verified updates.
+- Mesh is off by default until the user turns it on and pairs the first
+  device. Mining does not depend on mesh.
 
-### 3.2 tenax-guardian.exe (baru)
+### 3.2 tenax-guardian.exe (new)
 
-- Rust std + Iroh saja. Tanpa tray, tanpa wizard, tanpa mining.
-- Jalan sebagai Scheduled Task user (bukan service, tanpa admin),
-  trigger logon + tiap 30 menit, restart-on-failure.
-- Siklus cek: file Tenax ada, hash cocok manifest lokal, proses jalan
-  bila desired state Running, versi tidak tertinggal jauh dari peer.
-- Bila sehat: diam, keluar. Guardian tidak menetap di memori.
-- Bila rusak: masuk mode perbaikan (bab 8), lalu keluar.
-- Log append-only `guardian.log` berputar maks 1 MB, bisa dibaca user.
-- Uninstall guardian: perintah eksplisit dari Tenax (wajib password
-  kunci) atau hapus task + folder manual. Selalu bisa dimatikan user.
+- Rust std + Iroh only. No tray, no wizard, no mining.
+- Runs as a user Scheduled Task (not a service, no admin),
+  trigger logon + every 30 minutes, restart-on-failure.
+- Check cycle: Tenax files exist, hashes match the local manifest, the
+  process runs if the desired state is Running, the version is not far
+  behind peers.
+- If healthy: stay quiet and exit. The guardian does not stay in memory.
+- If broken: enter repair mode (chapter 8), then exit.
+- Append-only `guardian.log`, rotating at max 1 MB, readable by the user.
+- Guardian uninstall: an explicit command from Tenax (lock password
+  required) or manually deleting the task + folder. The user can always
+  turn it off.
 
-### 3.3 Paket perbaikan (repair bundle)
+### 3.3 Repair package (repair bundle)
 
-Satu blob Iroh berisi zip rilis yang sama dengan rilis resmi:
+One Iroh blob containing the same zip as the official release:
 
 ```text
 tenax-windows-x64.zip
@@ -96,286 +97,285 @@ tenax-windows-x64.zip
   config.example.toml
   README.md
   SHA256SUMS
-  manifest.toml        <- baru
-  manifest.toml.sig    <- baru
+  manifest.toml        <- new
+  manifest.toml.sig    <- new
 ```
 
-`manifest.toml`: versi, tanggal, hash BLAKE3 + SHA-256 tiap file,
-versi minimum guardian, catatan rilis singkat.
-`manifest.toml.sig`: tanda tangan Ed25519 kunci rilis pemilik.
+`manifest.toml`: version, date, BLAKE3 + SHA-256 hash of each file,
+minimum guardian version, short release notes.
+`manifest.toml.sig`: Ed25519 signature from the owner's release key.
 
-## 4. Identitas dan kepercayaan
+## 4. Identity and trust
 
-Tiga kunci berbeda, jangan dicampur:
+Three different keys, never mixed:
 
-1. **Kunci perangkat** (Ed25519, dibuat Iroh): identitas endpoint tiap
-   komputer. Private key disimpan di folder data Tenax, ACL user saja.
-   Ini identitas jaringan, bukan identitas orang.
-2. **Kunci pairing**: daftar endpoint id yang dipercaya, disimpan lokal
-   `peers.toml`. Masuk daftar hanya lewat pairing bab 5.
-3. **Kunci rilis** (Ed25519, offline): menandatangani manifest paket.
-   Public key ditanam di guardian dan Tenax. Private key tidak pernah
-   ada di komputer mining, tidak pernah masuk jaringan.
+1. **Device key** (Ed25519, created by Iroh): each computer's endpoint
+   identity. The private key is stored in the Tenax data folder, user ACL
+   only. This is a network identity, not a person's identity.
+2. **Pairing key**: the list of trusted endpoint ids, stored locally in
+   `peers.toml`. Entries join the list only through pairing in chapter 5.
+3. **Release key** (Ed25519, offline): signs package manifests.
+   The public key is embedded in the guardian and Tenax. The private key
+   never exists on a mining computer and never enters the network.
 
-Aturan emas: peer adalah kurir tak tepercaya. Kepercayaan datang dari
-tanda tangan kunci rilis + hash manifest, bukan dari siapa pengirimnya.
-Peer jahat paling banter mengirim paket yang ditolak verifikasi.
+Golden rule: a peer is an untrusted courier. Trust comes from the release
+key signature + manifest hashes, not from who sent it. A malicious peer can
+at most send a package that fails verification.
 
-## 5. Pairing perangkat
+## 5. Device pairing
 
-Pairing sekali per pasangan perangkat, meniru pola DashBeam:
+Pairing once per device pair, following the DashBeam pattern:
 
-1. Di komputer A: menu tray "Tambah perangkat" menampilkan kode pairing
-   (endpoint id + kode verifikasi 6 digit turunan kedua public key).
-2. Di komputer B: masukkan kode, kedua layar menampilkan kode verifikasi
-   yang sama. User memastikan cocok, tekan Setuju di keduanya.
-3. Masing-masing menyimpan endpoint id lawan + nama perangkat pilihan
-   user + tanggal pairing ke `peers.toml`.
-4. Kanal kontrol persisten (ALPN `tenax/control/1`) menjaga presence:
-   online/offline, versi, status mining, hashrate ringkas.
-5. Cabut pairing: hapus dari daftar di satu sisi; sisi lain melihat
-   perangkat hilang dan berhenti menerima darinya.
+1. On computer A: the tray menu "Add device" shows a pairing code
+   (endpoint id + a 6-digit verification code derived from both public keys).
+2. On computer B: enter the code; both screens show the same verification
+   code. The user confirms they match and presses Approve on both.
+3. Each side stores the other's endpoint id + the user-chosen device name
+   + pairing date in `peers.toml`.
+4. A persistent control channel (ALPN `tenax/control/1`) maintains presence:
+   online/offline, version, mining status, compact hashrate.
+5. Revoking pairing: delete it from the list on one side; the other side
+   sees the device disappear and stops accepting anything from it.
 
-Batas: maks 16 perangkat ter-pairing. Tanpa pairing, node tidak
-menerima koneksi kontrol dan tidak melayani blob apa pun.
+Limit: max 16 paired devices. Without pairing, the node accepts no control
+connections and serves no blobs at all.
 
-Penemuan LAN (mDNS) hanya untuk memudahkan pairing awal di jaringan
-yang sama, mati secara default, dan tidak pernah auto-pairing.
+LAN discovery (mDNS) only eases initial pairing on the same network, is off
+by default, and never auto-pairs.
 
-## 6. Jaringan Iroh
+## 6. Iroh network
 
 ### 6.1 Transport
 
 - Iroh Endpoint, QUIC + TLS 1.3, dial by public key.
-- Relay publik Iroh sebagai fallback NAT; relay hanya melihat
-  ciphertext. Opsi relay sendiri nanti bila perlu.
-- Discovery alamat: pkarr/DNS bawaan Iroh; record ditandatangani kunci
-  perangkat, layanan lookup dipercaya untuk ketersediaan, bukan integritas.
-- Roaming: koneksi terikat kunci, ganti Wi-Fi tidak memutus sesi.
+- Public Iroh relays as NAT fallback; a relay only sees ciphertext.
+  Self-hosted relay is an option later if needed.
+- Address discovery: Iroh's built-in pkarr/DNS; records are signed by the
+  device key, and the lookup service is trusted for availability, not integrity.
+- Roaming: connections are bound to the key, so switching Wi-Fi does not
+  drop the session.
 
-### 6.2 Protokol (ALPN)
+### 6.2 Protocols (ALPN)
 
-| ALPN | Isi | Siapa |
+| ALPN | Contents | Who |
 | --- | --- | --- |
-| `iroh-blobs` | Paket perbaikan, blob BLAKE3 terverifikasi per chunk, resume | Tenax + guardian |
-| `tenax/control/1` | Presence, status, undangan update, permintaan perbaikan | Tenax + guardian |
-| `tenax/gossip/1` (nanti) | Pengumuman versi baru ke semua peer | Tenax saja |
+| `iroh-blobs` | Repair package, BLAKE3 blob verified per chunk, resume | Tenax + guardian |
+| `tenax/control/1` | Presence, status, update invitation, repair request | Tenax + guardian |
+| `tenax/gossip/1` (later) | New-version announcement to all peers | Tenax only |
 
-Gossip ditunda: dengan <=16 perangkat, kontrol langsung cukup.
-Tambahkan `iroh-gossip` hanya bila jumlah perangkat membengkak.
+Gossip is deferred: with <=16 devices, direct control is enough.
+Add `iroh-gossip` only if the device count balloons.
 
-### 6.3 Pesan kontrol
+### 6.3 Control messages
 
-Format biner kecil berbingkai panjang, versi di byte pertama.
-Pesan yang diizinkan, daftar tertutup:
+Small length-framed binary format, version in the first byte.
+Allowed messages, a closed list:
 
-- `hello { versi, nama, status, hashrate }`
-- `update-available { versi, hash_manifest }`
+- `hello { version, name, status, hashrate }`
+- `update-available { version, manifest_hash }`
 - `repair-request { versi_diminta_minimum }`
-- `repair-offer { versi, ticket_blob }`
+- `repair-offer { version, ticket_blob }`
 - `pair-request`, `pair-accept`, `pair-revoke`
 - `ping` / `pong`
 
-Tidak ada pesan perintah, tidak ada shell, tidak ada path file bebas.
-Pesan tak dikenal dibuang dan dicatat. Rate limit per peer: 60 pesan
-kontrol per menit, 1 transfer paket aktif per peer.
+There is no command message, no shell, no free-form file path.
+Unknown messages are dropped and logged. Rate limit per peer: 60 control
+messages per minute, 1 active package transfer per peer.
 
-### 6.4 Yang tidak pernah dikirim
+### 6.4 What is never sent
 
-Wallet, password/hash kunci, config.toml utuh, seed, private key,
-isi folder user, screenshot, keystroke. Status yang dikirim hanya
-yang tampil di jendela status: mining/pause, hashrate, profil, versi.
+Wallet, lock password/hash, the whole config.toml, seed, private key,
+user folder contents, screenshots, keystrokes. The only status sent is
+what the status window shows: mining/pause, hashrate, profile, version.
 
-## 7. Verifikasi paket (gerbang keamanan)
+## 7. Package verification (security gate)
 
-Guardian/Tenax memasang paket hanya bila semua lolos, urut:
+The guardian/Tenax installs a package only if everything passes, in order:
 
-1. Blob selesai diunduh, hash BLAKE3 cocok ticket.
-2. `manifest.toml.sig` valid terhadap public key rilis tertanam.
-3. Versi manifest lebih baru dari terpasang, atau sama persis untuk
-   perbaikan file rusak. Downgrade ditolak kecuali user memaksa manual.
-4. Hash SHA-256 tiap file di zip cocok manifest.
-5. Isi zip hanya path yang diizinkan: `tenax.exe`, `engine/xmrig.exe`,
+1. Blob download complete, BLAKE3 hash matches the ticket.
+2. `manifest.toml.sig` valid against the embedded release public key.
+3. Manifest version newer than installed, or exactly the same for repairing
+   damaged files. Downgrades are rejected unless the user forces manually.
+4. SHA-256 hash of every file in the zip matches the manifest.
+5. Zip contents are only allowed paths: `tenax.exe`, `engine/xmrig.exe`,
    `config.example.toml`, `README.md`, `SHA256SUMS`, `manifest.*`.
-   Path absolut, `..`, symlink, file lain: tolak seluruh paket.
-6. Ukuran total di bawah batas wajar (mis. 32 MB).
+   Absolute paths, `..`, symlinks, other files: reject the whole package.
+6. Total size under a sane limit (e.g. 32 MB).
 
-Gagal satu saja: paket dibuang, log ditulis, user dinotifikasi,
-tidak ada eksekusi apa pun. Tidak ada pengecualian "peer terpercaya".
+Fail any one: the package is discarded, a log is written, the user is
+notified, and nothing executes. There is no "trusted peer" exception.
 
-Kunci rilis hilang/bocor: rilis baru dengan kunci baru hanya bisa
-masuk lewat pasang manual. Itu disengaja.
+Release key lost/leaked: a new release with a new key can only enter via
+manual install. That is intentional.
 
-## 8. Alur perbaikan otomatis
+## 8. Automatic repair flow
 
 ```text
-Guardian bangun (logon / tiap 30 menit)
+Guardian wakes (logon / every 30 minutes)
   |
   v
-Tenax ada + hash cocok + proses sesuai desired state?
-  |-- ya --> catat sehat, keluar
+Tenax present + hashes match + process matches desired state?
+  |-- yes --> log healthy, exit
   |
-  tidak
+  no
   v
-Minta repair-offer ke peer ter-pairing yang online (maks 3, bergilir)
+Request repair-offer from online paired peers (max 3, rotating)
   |
   v
-Unduh blob (resume bila putus) --> verifikasi bab 7
-  |-- gagal --> log + notifikasi, coba peer berikut, maks 3 putaran
+Download blob (resume if interrupted) --> verify chapter 7
+  |-- fail --> log + notification, try next peer, max 3 rounds
   |
-  lolos
+  pass
   v
-Cadangkan folder Tenax lama (tenax.bak-<tanggal>, simpan 1)
-Pasang file baru, config.toml + peers.toml + state TIDAK ditimpa
-Jalankan Tenax, tunggu heartbeat file status 60 detik
-  |-- sehat --> hapus cadangan setelah 7 hari, log, keluar
+Back up the old Tenax folder (tenax.bak-<date>, keep 1)
+Install new files, config.toml + peers.toml + state NOT overwritten
+Launch Tenax, wait for the status heartbeat file for 60 seconds
+  |-- healthy --> delete the backup after 7 days, log, exit
   |
-  gagal
+  fail
   v
-Rollback dari cadangan, log + notifikasi, berhenti mencoba
-sampai cek terjadwal berikut (backoff, bukan loop panas)
+Roll back from the backup, log + notification, stop trying
+until the next scheduled check (backoff, not a hot loop)
 ```
 
-Aturan tambahan:
+Additional rules:
 
-- Perbaikan tidak jalan saat laptop baterai di bawah 20% atau user
-  sedang memakai komputer untuk presentasi/fullscreen; tunda.
-- Satu perbaikan per komputer per hari otomatis; lebih dari itu
-  butuh klik user. Mencegah loop rusak-perbaiki-rusak.
-- Desired state Paused/Stopped dihormati: guardian memperbaiki file,
-  tidak menyalakan mining yang user matikan.
-- Password kunci tetap berlaku setelah perbaikan; config tidak berubah.
+- Repair does not run when the laptop battery is below 20% or the user is
+  presenting/fullscreen; it is deferred.
+- One automatic repair per computer per day; more than that needs a user
+  click. This prevents a break-repair-break loop.
+- Paused/Stopped desired state is respected: the guardian repairs files,
+  it does not start mining the user turned off.
+- The lock password still applies after repair; config does not change.
 
-## 9. Update menyebar
+## 9. Spreading updates
 
-1. Pemilik merilis versi baru: zip + manifest bertanda tangan dipasang
-   manual di satu komputer (atau diunduh dari GitHub rilis).
-2. Komputer itu mengumumkan `update-available` ke peer ter-pairing.
-3. Peer mengunduh blob dari komputer mana pun yang punya (multi-peer,
-   chunk terverifikasi), verifikasi bab 7, pasang saat Tenax pause
-   atau restart berikutnya. Tidak memaksa restart mining yang jalan
-   kecuali user menyetujui.
-4. Guardian ikut diperbarui hanya lewat Tenax sehat + password kunci,
-   tidak pernah oleh peer langsung. Penjaga tidak diganti orang asing.
+1. The owner releases a new version: the zip + signed manifest is installed
+   manually on one computer (or downloaded from the GitHub release).
+2. That computer announces `update-available` to paired peers.
+3. Peers download the blob from whichever computer has it (multi-peer,
+   verified chunks), verify per chapter 7, and install when Tenax pauses
+   or at the next restart. It never forces a running mining session to
+   restart unless the user approves.
+4. The guardian is updated only through a healthy Tenax + lock password,
+   never directly by a peer. The guard is not replaced by a stranger.
 
-## 10. Ukuran, kinerja, Defender
+## 10. Size, performance, Defender
 
-- Iroh + tokio + iroh-blobs menambah beberapa MB dan dependensi async.
-  Perkiraan kasar `tenax.exe` 0,5 MB menjadi 4-8 MB; guardian 3-6 MB.
-  Angka pasti hanya dari build nyata, gerbang ukuran CI disesuaikan
-  sadar, bukan diam-diam.
-- Mesh idle: koneksi kontrol persisten + keepalive hemat. Target CPU
-  idle mendekati nol, RAM tambahan puluhan MB. Diukur sebelum rilis.
-- Fitur mesh di balik Cargo feature `mesh`, build tanpa mesh tetap
-  sekecil sekarang untuk komputer yang tidak butuh jaringan.
-- Defender: miner + P2P + auto-reinstall adalah pola diawasi.
-  Mitigasi tetap: tanpa packer/obfuscator, metadata lengkap, XMRig
-  resmi terpin, tidak menyentuh pengaturan Defender, guardian
-  transparan dan gampang di-uninstall, log terbuka.
-- Uji VM Windows 10/11 bersih wajib ulang untuk build mesh + guardian
-  sebelum klaim apa pun soal false alarm.
+- Iroh + tokio + iroh-blobs adds several MB and async dependencies.
+  Rough estimate: `tenax.exe` grows from 0.5 MB to 4-8 MB; guardian 3-6 MB.
+  Exact numbers only come from a real build, and the CI size gate is
+  adjusted deliberately, not silently.
+- Mesh idle: a persistent control connection + frugal keepalive. Target
+  idle CPU near zero, extra RAM in the tens of MB. Measured before release.
+- The mesh feature sits behind the Cargo feature `mesh`; a build without
+  mesh stays as small as today for computers that need no network.
+- Defender: miner + P2P + auto-reinstall is a watched pattern.
+  Mitigations stay: no packer/obfuscator, complete metadata, pinned
+  official XMRig, never touching Defender settings, a transparent guardian
+  that is easy to uninstall, open logs.
+- Clean Windows 10/11 VM testing must be repeated for the mesh + guardian
+  build before any claim about false alarms.
 
-## 11. Dependensi baru yang dibutuhkan
+## 11. New dependencies required
 
-Semua butuh izin install eksplisit pemilik sebelum masuk Cargo.toml:
+All need the owner's explicit install permission before entering Cargo.toml:
 
 - `iroh` (transport, endpoint, relay, discovery)
-- `iroh-blobs` (blob BLAKE3, resume, ticket)
-- `tokio` (runtime async, fitur minimal)
-- `ed25519-dalek` atau verifikasi bawaan Iroh untuk tanda tangan manifest
-- `serde` + format biner kecil untuk pesan kontrol (atau parser manual
-  seperti sekarang, diputuskan saat prototipe)
+- `iroh-blobs` (BLAKE3 blob, resume, ticket)
+- `tokio` (async runtime, minimal features)
+- `ed25519-dalek` or Iroh's built-in verification for manifest signatures
+- `serde` + a small binary format for control messages (or a manual parser
+  like today, decided at prototype time)
 
-Lisensi Iroh/iroh-blobs MIT/Apache-2.0, cocok dengan deny.toml.
-Kode DashBeam AGPL-3.0 tidak disalin; hanya idenya.
+Iroh/iroh-blobs licenses are MIT/Apache-2.0, compatible with deny.toml.
+DashBeam's AGPL-3.0 code is not copied; only its idea.
 
-## 12. Tahapan implementasi
+## 12. Implementation stages
 
-1. **Manifest + tanda tangan**: format manifest, alat tanda tangan
-   offline, verifikasi di Tenax. Tanpa jaringan dulu.
-2. **Guardian lokal**: cek kesehatan, cadangan, rollback, pasang dari
-   zip lokal terverifikasi. Tanpa Iroh dulu.
-3. **Pairing + presence**: node Iroh di Tenax, pairing kode, status
-   antar-perangkat di jendela status.
-4. **Perbaikan via peer**: blob paket, repair-request/offer, guardian
-   mengunduh dan memasang.
-5. **Update menyebar**: pengumuman versi, unduh multi-peer, pasang
-   terjadwal.
-6. **Pengerasan**: rate limit, fuzz pesan kontrol, uji Defender VM,
-   uji NAT/relay, uji roaming, dokumentasi uninstall.
+1. **Manifest + signature**: manifest format, offline signing tool,
+   verification in Tenax. No network yet.
+2. **Local guardian**: health checks, backup, rollback, install from a
+   verified local zip. No Iroh yet.
+3. **Pairing + presence**: Iroh node in Tenax, code pairing, cross-device
+   status in the status window.
+4. **Repair via peer**: package blob, repair-request/offer, the guardian
+   downloads and installs.
+5. **Spreading updates**: version announcement, multi-peer download,
+   scheduled install.
+6. **Hardening**: rate limits, control-message fuzzing, Defender VM tests,
+   NAT/relay tests, roaming tests, uninstall documentation.
 
-Tiap tahap: CI hijau, ukuran dilaporkan, uji Windows nyata sebelum
-lanjut. Ponytail ultra tetap prioritas; tahap berhenti bila tahap
-sebelumnya belum terbukti jalan.
+Every stage: green CI, size reported, real Windows testing before moving
+on. Ponytail ultra stays the priority; a stage stops if the previous stage
+has not proven it works.
 
-## 13. Keputusan yang masih di pemilik
+## 13. Decisions still with the owner
 
-1. Mesh default mati sampai pairing pertama (usulku: ya).
-2. Relay publik Iroh dulu, relay sendiri nanti (usulku: ya).
-3. Guardian cek tiap 30 menit + logon (usulku: ya).
-4. Batas ukuran baru setelah build mesh pertama diukur.
-5. Kunci rilis disimpan di mana (offline, bukan di komputer mining).
+1. Mesh off by default until the first pairing (my proposal: yes).
+2. Public Iroh relays first, self-hosted relay later (my proposal: yes).
+3. Guardian checks every 30 minutes + logon (my proposal: yes).
+4. New size limit only after the first mesh build is measured.
+5. Where the release key is stored (offline, not on a mining computer).
 
-## 14. Saran tambahan (disetujui pemilik, Jumat, 25 Desember 2026)
+## 14. Additional suggestions (approved by the owner, Friday, December 25, 2026)
 
-1. **Heartbeat file**: Tenax menulis file status tiap menit (waktu,
-   versi, status mining, hashrate). Guardian membedakan file ada tapi
-   proses macet dari sehat. Heartbeat basi >5 menit saat desired state
-   Running = tidak sehat.
-2. **Perbaikan LAN dulu**: peer satu jaringan lokal diprioritaskan
-   sebagai sumber paket, peer internet cadangan. Cepat, hemat kuota.
-3. **Batas bandwidth + jam tenang**: unduh paket dibatasi kecepatan
-   yang bisa diatur, pause saat aplikasi fullscreen/presentasi,
-   lanjut otomatis sesudahnya (resume blob).
-4. **Kode pemulihan offline**: satu kode pemulihan dicetak/disimpan
-   pemilik di luar komputer untuk pairing ulang bila semua perangkat
-   berganti. Kode hanya membuka pairing baru, tidak membuka wallet
-   atau password kunci.
-5. **Skor kesehatan peer**: peer yang berulang gagal/kirim paket tidak
-   lolos verifikasi diturunkan prioritas sumber perbaikannya, dicatat
-   di log, tidak diblokir permanen tanpa keputusan user.
-6. **Backup config terenkripsi lokal**: guardian mencadangkan
-   config.toml + peers.toml + state terenkripsi kunci lokal perangkat;
-   password kunci tetap hanya hash. Pulih tanpa mengisi ulang wizard.
-   Backup tidak pernah dikirim ke peer.
-7. **Rotasi kunci perangkat**: identitas endpoint bisa diganti berkala
-   atau saat dicurigai bocor; pairing lama dicabut, pairing baru wajib
-   kode verifikasi lagi.
-8. **Mode hanya-terima**: perangkat lemah bisa memilih tidak melayani
-   paket ke peer, hanya menerima perbaikan/update.
-9. **Notifikasi satu pintu**: perbaikan berhasil/gagal cukup satu
-   notifikasi ringkas; detail lengkap di guardian.log.
-10. **Uji kekacauan terjadwal**: sebulan sekali, hanya atas izin
-    pemilik, simulasi file Tenax rusak di satu komputer untuk membuktikan
-    guardian + peer benar-benar menolong. Hasil uji dicatat; gagal uji
-    berarti fitur belum boleh diklaim bekerja.
+1. **Heartbeat file**: Tenax writes a status file every minute (time,
+   version, mining status, hashrate). The guardian distinguishes "files
+   present but process stuck" from healthy. A heartbeat older than 5 minutes
+   while the desired state is Running = unhealthy.
+2. **LAN repair first**: peers on the same local network are prioritized
+   as package sources, internet peers are the fallback. Fast, saves quota.
+3. **Bandwidth limit + quiet hours**: package downloads are rate-limited
+   at a configurable speed, pause during fullscreen/presentation apps,
+   and resume automatically afterwards (blob resume).
+4. **Offline recovery code**: one recovery code printed/stored by the owner
+   outside the computer for re-pairing if every device is replaced. The code
+   only opens new pairing; it does not open the wallet or lock password.
+5. **Peer health score**: peers that repeatedly fail or send packages that
+   do not pass verification are deprioritized as repair sources and logged,
+   never permanently blocked without a user decision.
+6. **Encrypted local config backup**: the guardian backs up
+   config.toml + peers.toml + state encrypted with the device's local key;
+   the lock password remains only a hash. Restore without refilling the
+   wizard. The backup is never sent to a peer.
+7. **Device key rotation**: the endpoint identity can be replaced
+   periodically or when suspected leaked; old pairing is revoked, new
+   pairing requires the verification code again.
+8. **Receive-only mode**: a weak device can choose not to serve packages
+   to peers, only to receive repairs/updates.
+9. **Single-door notifications**: repair success/failure gets one compact
+   notification; full detail lives in guardian.log.
+10. **Scheduled chaos test**: once a month, only with the owner's
+    permission, simulate damaged Tenax files on one computer to prove the
+    guardian + peer really rescue it. Test results are recorded; a failed
+    test means the feature may not yet be claimed to work.
 
-## 15. Penguatan persistensi terkait guardian
+## 15. Persistence hardening related to the guardian
 
-Disetujui pemilik Jumat, 25 Desember 2026 untuk dicatat di desain dulu;
-belum diimplementasikan. Rincian dan urutan pengerjaan ada di
-`DESIGN.md` bagian "Rencana penguatan persistensi".
+Approved by the owner on Friday, December 25, 2026, to be recorded in the
+design first; not yet implemented. Details and work order are in
+`DESIGN.md`, section "Rencana penguatan persistensi".
 
-Paket inti sebelum guardian: trigger berkala 5 menit, heartbeat +
-watchdog, backup config/state terakhir yang valid, crash-loop backoff,
-dan health log ringkas. Tahap guardian menambahkan cache perbaikan
-offline bertanda tangan, rollback A/B, path self-heal, trigger sesi,
-serta thermal/baterai guard yang teruji.
+Core package before the guardian: 5-minute periodic trigger, heartbeat +
+watchdog, backup of the last valid config/state, crash-loop backoff, and a
+compact health log. The guardian stage adds a signed offline repair cache,
+A/B rollback, path self-heal, session triggers, and tested thermal/battery
+guards.
 
-Semua mekanisme menghormati desired state: Pause tetap jeda, Exit sah
-tetap berhenti, autostart mati dan uninstall tidak dilawan.
+Every mechanism respects the desired state: Pause stays paused, a
+legitimate Exit stays stopped, autostart off and uninstall are never fought.
 
-## 16. Ketahanan guardian
+## 16. Guardian resilience
 
-Disetujui pemilik Jumat, 25 Desember 2026 untuk dicatat di desain dulu;
-belum diimplementasikan. Rincian ada di `DESIGN.md` bagian "Desain
-tahan banting".
+Approved by the owner on Friday, December 25, 2026, to be recorded in the
+design first; not yet implemented. Details are in `DESIGN.md`, section
+"Desain tahan banting".
 
-Guardian adalah satu dari tiga proses terpisah (tray/UI, supervisor
-mining, guardian) dengan mutual watchdog, lease, dan nomor generasi
-anti split-brain. Repair/update berjalan sebagai transaksi berjurnal
-dengan staging, verifikasi, uji heartbeat, commit, atau rollback.
-State A/B + checksum + fsync dan mirror registry menjaga desired
-state tetap valid sesudah crash/mati listrik. Semua pemulihan
-menghormati Pause, Exit sah, autostart mati, dan uninstall.
-
+The guardian is one of three separate processes (tray/UI, mining
+supervisor, guardian) with mutual watchdog, leases, and generation numbers
+against split-brain. Repair/update runs as a journaled transaction with
+staging, verification, heartbeat testing, commit, or rollback.
+State A/B + checksum + fsync and a registry mirror keep the desired state
+valid after a crash/power loss. Every recovery respects Pause, legitimate
+Exit, autostart off, and uninstall.

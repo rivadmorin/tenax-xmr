@@ -1,13 +1,13 @@
-wallet = "ALAMAT_XMR_PUBLIK"
+wallet = "PUBLIC_XMR_ADDRESS"
 worker = "laptop-1"
 pool = "pool.hashvault.pro:443"
 pool_backup = "pool.hashvault.sh:443"
 tls = true
-# tls_fingerprint = ""  # opsional, 64 hex SHA-256 dari sumber resmi
+# tls_fingerprint = ""  # optional, 64-hex SHA-256 from an official source
 profile = "balanced"       # eco | balanced | max
 mode = "idle"              # always | idle
 idle_seconds = 300
 pause_on_battery = true
-autostart = true  # jalan lagi setelah login; matikan wajib kunci
+autostart = true  # runs again after login; turning it off requires the lock
 donate_level = 1
-# lock = ""  # salt:hash dari wizard, jangan isi password plaintext
+# lock = ""  # salt:hash from the wizard, never enter a plaintext password

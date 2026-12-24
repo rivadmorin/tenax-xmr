@@ -1,10 +1,10 @@
-//! Autostart, update check, uninstall (perintah rilis).
-//! Tanggung jawab: Scheduled Task logon (utama) + registry Run
-//! (fallback), laporan versi, hapus bersih.
-//! Bukan: service Windows (butuh admin, risiko Defender), auto-ganti
-//! binary (unsigned, update hanya laporan), packaging, Defender.
-//! Dependensi: std + schtasks/reg/curl bawaan Windows 10/11, nol crate.
-//! Titik ekstensi: perintah rilis baru di sini + cabang di main + README.
+//! Autostart, update check, uninstall (release commands).
+//! Responsibility: logon Scheduled Task (primary) + registry Run
+//! (fallback), version reporting, clean removal.
+//! Not: Windows service (needs admin, Defender risk), auto-replacing the
+//! binary (unsigned, updates are report-only), packaging, Defender.
+//! Dependencies: std + schtasks/reg/curl built into Windows 10/11, zero crates.
+//! Extension point: a new release command here + a branch in main + README.
 
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -13,44 +13,44 @@ use std::process::{Command, ExitCode};
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 const APP: &str = "Tenax";
 
-// Path exe berjalan: dasar folder aplikasi + target autostart.
+// Running exe path: basis for the app folder + autostart target.
 fn exe() -> io::Result<PathBuf> {
     std::env::current_exe()
 }
 
-// Jalankan perintah Windows diam-diam; exit code non-nol = Err teks.
+// Run a Windows command quietly; non-zero exit code = text Err.
 fn run_quiet(program: &str, args: &[&str]) -> Result<(), String> {
-    // output() menelan stdout/stderr schtasks/reg agar tray bersih.
+    // output() swallows schtasks/reg stdout/stderr so the tray stays clean.
     let out = Command::new(program)
         .args(args)
         .output()
-        .map_err(|e| format!("{program} gagal jalan: {e}"))?;
-    // Sukses hanya bila exit code 0; pesan OS diteruskan apa adanya.
+        .map_err(|e| format!("{program} failed to run: {e}"))?;
+    // Success only on exit code 0; the OS message is passed through as-is.
     if out.status.success() {
         Ok(())
     } else {
         Err(format!(
-            "{program} gagal: {}",
+            "{program} failed: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         ))
     }
 }
 
-// Escape XML minimal untuk path exe di definisi task.
+// Minimal XML escaping for the exe path in the task definition.
 fn xml_escape(text: &str) -> String {
-    // Ampersand dulu agar escape berikutnya tak ikut ter-escape ulang.
+    // Ampersand first so later escapes are not re-escaped.
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
 }
 
-// Definisi Scheduled Task: logon + delay 30 dtk (jaringan siap),
-// restart-on-failure 3x tiap 1 menit (tray crash hidup lagi; Exit
-// bersih exit 0 tidak dihidupkan), baterai tidak menghentikan task,
-// tanpa batas waktu jalan, instance ganda diabaikan.
+// Scheduled Task definition: logon + 30s delay (network ready),
+// restart-on-failure 3x every 1 minute (a crashed tray revives; a clean
+// Exit with exit 0 is not revived), battery does not stop the task,
+// no run-time limit, duplicate instances are ignored.
 fn task_xml(exe_path: &std::path::Path) -> String {
-    // Folder exe jadi working dir: config/engine relatif ketemu.
+    // The exe folder becomes the working dir: relative config/engine are found.
     let dir = exe_path.parent().unwrap_or(exe_path);
     format!(
         concat!(
@@ -94,19 +94,19 @@ fn task_xml(exe_path: &std::path::Path) -> String {
     )
 }
 
-// Pasang Scheduled Task lewat file XML sementara (schtasks CLI tak
-// punya opsi restart-on-failure; XML satu-satunya jalan tanpa crate).
+// Install the Scheduled Task via a temporary XML file (the schtasks CLI has
+// no restart-on-failure option; XML is the only way without a crate).
 fn install_task() -> Result<(), String> {
     let exe_path = exe().map_err(|e| e.to_string())?;
-    // XML di folder temp user; dihapus lagi apa pun hasilnya.
+    // XML in the user temp folder; deleted again whatever the outcome.
     let xml_path = std::env::temp_dir().join("tenax-task.xml");
-    // schtasks mengharapkan UTF-16LE + BOM untuk /XML.
+    // schtasks expects UTF-16LE + BOM for /XML.
     let mut bytes = vec![0xFF, 0xFE];
     for unit in task_xml(&exe_path).encode_utf16() {
         bytes.extend_from_slice(&unit.to_le_bytes());
     }
-    std::fs::write(&xml_path, bytes).map_err(|e| format!("tulis XML task: {e}"))?;
-    // /F menimpa task lama: pasang ulang = self-heal definisi usang.
+    std::fs::write(&xml_path, bytes).map_err(|e| format!("write task XML: {e}"))?;
+    // /F overwrites the old task: reinstalling = self-healing a stale definition.
     let result = run_quiet(
         "schtasks",
         &[
@@ -118,15 +118,15 @@ fn install_task() -> Result<(), String> {
             "/F",
         ],
     );
-    // File sementara tak boleh tertinggal berisi path instalasi.
+    // The temporary file must not be left behind containing the install path.
     let _ = std::fs::remove_file(&xml_path);
     result
 }
 
-// Registry Run HKCU: fallback bila Scheduled Task ditolak policy.
+// HKCU registry Run: fallback if the Scheduled Task is rejected by policy.
 fn install_registry() -> Result<(), String> {
     let exe_path = exe().map_err(|e| e.to_string())?;
-    // Nilai registry: path exe dikutip + argumen tray.
+    // Registry value: quoted exe path + tray argument.
     run_quiet(
         "reg",
         &[
@@ -143,37 +143,37 @@ fn install_registry() -> Result<(), String> {
     )
 }
 
-/// Pasang/hapus autostart, diam (untuk tray). On: Scheduled Task
-/// logon delay 30 dtk + restart-on-failure; gagal -> registry Run.
-/// Off: hapus keduanya. Efek: task/registry user, tanpa admin.
+/// Install/remove autostart, silently (for the tray). On: Scheduled Task
+/// logon with 30s delay + restart-on-failure; failure -> registry Run.
+/// Off: remove both. Effect: user task/registry, without admin.
 pub fn set_autostart(enable: bool) -> Result<(), String> {
     if enable {
-        // Task utama; registry hanya bila task gagal total.
+        // Primary task; registry only if the task fails entirely.
         install_task().or_else(|_| install_registry())
     } else {
-        // Hapus dua-duanya; yang memang tak ada bukan kegagalan.
+        // Remove both; one that simply does not exist is not a failure.
         let _ = run_quiet("schtasks", &["/Delete", "/TN", APP, "/F"]);
         let _ = run_quiet("reg", &["delete", RUN_KEY, "/v", APP, "/f"]);
         Ok(())
     }
 }
 
-/// Status autostart nyata untuk doctor: task dan/atau registry.
+/// Actual autostart status for doctor: task and/or registry.
 pub fn autostart_status() -> String {
-    // Query baca-saja; gagal query = mekanisme itu dianggap tak ada.
+    // Read-only query; a failed query = that mechanism is treated as absent.
     let task = run_quiet("schtasks", &["/Query", "/TN", APP]).is_ok();
     let registry = run_quiet("reg", &["query", RUN_KEY, "/v", APP]).is_ok();
-    // Sebut keduanya agar drift config vs OS terlihat di doctor.
+    // Name both so config-vs-OS drift is visible in doctor.
     match (task, registry) {
         (true, true) => "Scheduled Task + registry Run".to_owned(),
-        (true, false) => "Scheduled Task logon + berkala 5 menit".to_owned(),
+        (true, false) => "Scheduled Task logon + every 5 minutes".to_owned(),
         (false, true) => "registry Run (fallback)".to_owned(),
-        (false, false) => "tidak terpasang".to_owned(),
+        (false, false) => "not installed".to_owned(),
     }
 }
 
-/// Pasang/hapus autostart versi CLI: sama dengan set_autostart,
-/// ditambah laporan satu baris ke terminal.
+/// Install/remove autostart, CLI version: same as set_autostart,
+/// plus a one-line report to the terminal.
 pub fn autostart(enable: bool) -> ExitCode {
     match set_autostart(enable) {
         Ok(()) => {
@@ -181,7 +181,7 @@ pub fn autostart(enable: bool) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("autostart gagal: {e}");
+            eprintln!("autostart failed: {e}");
             ExitCode::FAILURE
         }
     }
@@ -189,9 +189,9 @@ pub fn autostart(enable: bool) -> ExitCode {
 
 /// Check latest GitHub release tag. Report only; never auto-download or
 /// replace the running binary (unsigned build, user verifies SHA256SUMS).
-/// Cek versi terbaru, laporan saja; tidak mengunduh/mengganti exe.
+/// Check the latest version, report only; do not download/replace the exe.
 pub fn update_check() -> ExitCode {
-    // curl bawaan Windows: -f gagal di HTTP error, tanpa crate HTTP.
+    // Built-in Windows curl: -f fails on HTTP errors, no HTTP crate.
     let out = Command::new("curl.exe")
         .args([
             "-fsSL",
@@ -200,41 +200,41 @@ pub fn update_check() -> ExitCode {
             "https://api.github.com/repos/rivadmorin/tenax-xmr/releases/latest",
         ])
         .output();
-    // Sukses HTTP, respons rusak, dan gagal jaringan dibedakan di sini.
+    // HTTP success, a corrupt response, and network failure are distinguished here.
     match out {
-        // Respons diterima: cari tag_name tanpa parser JSON penuh.
+        // Response received: find tag_name without a full JSON parser.
         Ok(o) if o.status.success() => {
             let body = String::from_utf8_lossy(&o.stdout);
-            // Potong manual di sekitar "tag_name": cukup untuk satu field.
+            // Cut manually around "tag_name": enough for one field.
             match body
                 .split("\"tag_name\"")
                 .nth(1)
                 .and_then(|s| s.split('"').nth(1))
             {
-                // Tag ketemu: laporkan versi terpasang vs terbaru.
+                // Tag found: report the installed vs latest version.
                 Some(tag) => {
                     println!(
-                        "terpasang v{}; rilis terbaru {tag}",
+                        "installed v{}; latest release {tag}",
                         env!("CARGO_PKG_VERSION")
                     );
-                    // Beda versi: arahkan unduh manual + verifikasi checksum.
+                    // Version differs: direct to a manual download + checksum verification.
                     if tag.trim_start_matches('v') != env!("CARGO_PKG_VERSION") {
                         println!(
-                            "unduh manual dari rilis resmi, verifikasi SHA256SUMS sebelum ganti file"
+                            "download manually from the official release, verify SHA256SUMS before replacing the file"
                         );
                     }
                     ExitCode::SUCCESS
                 }
-                // Tag tak ketemu: respons tak sesuai bentuk yang diharapkan.
+                // Tag not found: the response is not in the expected shape.
                 None => {
-                    eprintln!("respons rilis tidak terbaca");
+                    eprintln!("release response unreadable");
                     ExitCode::FAILURE
                 }
             }
         }
-        // Offline / HTTP error / repo privat: satu pesan gagal umum.
+        // Offline / HTTP error / private repo: one general failure message.
         _ => {
-            eprintln!("cek update gagal (offline/repo privat tanpa token)");
+            eprintln!("update check failed (offline/private repo without a token)");
             ExitCode::FAILURE
         }
     }
@@ -242,38 +242,38 @@ pub fn update_check() -> ExitCode {
 
 /// Remove autostart + program files. Config deleted only on explicit yes.
 /// Running exe cannot delete itself: hand off to a delayed cmd delete.
-/// Hapus autostart + file aplikasi; tanya dulu soal config.
+/// Remove autostart + app files; ask about the config first.
 pub fn uninstall() -> ExitCode {
-    // Autostart dimatikan dulu; gagalnya tak menghentikan uninstall.
+    // Autostart is turned off first; its failure does not stop the uninstall.
     let _ = autostart(false);
-    // Folder exe = folder aplikasi yang akan dihapus.
+    // Exe folder = the app folder to be deleted.
     let dir = match exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
         Some(d) => d,
         None => return ExitCode::FAILURE,
     };
-    // Config berisi wallet: hanya dihapus atas jawaban y eksplisit.
-    print!("Hapus config.toml juga? [y/N] ");
-    // Flush agar prompt tampil sebelum menunggu input.
+    // The config contains the wallet: deleted only on an explicit y answer.
+    print!("Delete config.toml too? [y/N] ");
+    // Flush so the prompt shows before waiting for input.
     let _ = io::stdout().flush();
     let mut answer = String::new();
     let _ = io::stdin().read_line(&mut answer);
-    // Default aman: selain y persis, config dipertahankan.
+    // Safe default: anything other than exactly y keeps the config.
     let keep_config = !answer.trim().eq_ignore_ascii_case("y");
     // Delete everything except (optionally) config.toml, then self via cmd.
-    // Sapu isi folder aplikasi satu per satu.
+    // Sweep the app folder contents one by one.
     if let Ok(entries) = std::fs::read_dir(&dir) {
-        // Entri gagal dibaca dilewati, bukan menggagalkan uninstall.
+        // Entries that fail to read are skipped, not failing the uninstall.
         for e in entries.flatten() {
             let name = e.file_name();
-            // Config dipertahankan sesuai jawaban user.
+            // Config is kept according to the user's answer.
             if keep_config && name == "config.toml" {
                 continue;
             }
-            // Exe berjalan tak bisa hapus dirinya: ditunda ke cmd di bawah.
+            // The running exe cannot delete itself: deferred to cmd below.
             if e.path() == exe().unwrap_or_default() {
                 continue;
             }
-            // Folder dihapus rekursif, file biasa dihapus langsung.
+            // Folders are deleted recursively, regular files directly.
             let _ = if e.path().is_dir() {
                 std::fs::remove_dir_all(e.path())
             } else {
@@ -281,7 +281,7 @@ pub fn uninstall() -> ExitCode {
             };
         }
     }
-    // cmd tertunda 2 detik menghapus exe setelah proses ini keluar.
+    // A cmd delayed by 2 seconds deletes the exe after this process exits.
     if let Ok(p) = exe() {
         let _ = Command::new("cmd")
             .args([
@@ -290,11 +290,11 @@ pub fn uninstall() -> ExitCode {
             ])
             .spawn();
     }
-    // Laporan akhir menyebut nasib config agar user tak menebak.
+    // The final report states the config's fate so the user does not guess.
     println!(
-        "Tenax dihapus{}",
+        "Tenax deleted{}",
         if keep_config {
-            ", config.toml dipertahankan"
+            ", config.toml kept"
         } else {
             ""
         }
@@ -307,7 +307,7 @@ mod tests {
     use super::*;
 
     #[test]
-    // XML task memuat delay, restart, baterai, path ter-escape.
+    // Task XML contains the delay, restart, battery, escaped path.
     fn task_xml_has_persistence_settings() {
         let xml = task_xml(std::path::Path::new(r"C:\A & B\tenax.exe"));
         assert!(xml.contains("<Delay>PT30S</Delay>"));

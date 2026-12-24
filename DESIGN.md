@@ -1,58 +1,68 @@
-# Desain Tenax (`tenax-xmr`)
+# Tenax Design (`tenax-xmr`)
 
-Status: repo privat, v0.1 terintegrasi (engine + wizard + tray +
-packaging), CI Windows hijau (fmt/clippy/test/build, artifact ~218 KB),
-pin XMRig 6.27.0 terisi dari SHA256SUMS resmi (aset
-`xmrig-6.27.0-windows-x64.zip`), workflow rilis ada. Belum siap mining:
-uji Defender/SmartScreen/PUA Windows bersih + uji visual belum lolos.
-Tanggal: Kamis, 24 Desember 2026.
+Status: public repo, v0.1 integrated (engine + wizard + tray +
+packaging), Windows CI green (fmt/clippy/test/build, artifact ~218 KB),
+XMRig 6.27.0 pin filled from official SHA256SUMS (asset
+`xmrig-6.27.0-windows-x64.zip`), release workflow present. Not ready to
+mine: clean-Windows Defender/SmartScreen/PUA tests + visual tests have
+not passed yet.
+Date: Thursday, 24 December 2026.
 
-Nama **Tenax** berasal dari bahasa Latin: ulet, menggenggam kuat, tidak mudah lepas.
+The name **Tenax** comes from Latin: tenacious, holding fast, not
+easily letting go.
 
-## Tujuan
+## Goal
 
-Memakai komputer dan laptop pribadi yang sedang tidak terpakai untuk mining Monero (XMR), dengan filosofi:
+Use idle personal computers and laptops to mine Monero (XMR), with the
+philosophy:
 
-- cepat;
-- sederhana;
-- portabel di Windows;
-- pemasangan dan penggunaan semudah sekali klik;
-- terlihat, dapat dihentikan, dan dapat dihapus dengan bersih.
+- fast;
+- simple;
+- portable on Windows;
+- installation and use as easy as one click;
+- visible, stoppable, and cleanly removable.
 
-Inspirasi fungsionalnya adalah kemudahan konfigurasi dan pembatasan sumber daya pada `silent-XMR-miner`.
+The functional inspiration is the easy configuration and resource
+limiting of `silent-XMR-miner`.
 
-## Keputusan utama
+## Main decisions
 
-### Rust sebagai pengelola, XMRig sebagai mesin
+### Rust as manager, XMRig as engine
 
-`tenax` tidak menulis ulang RandomX. Aplikasi Rust bertugas:
+`tenax` does not rewrite RandomX. The Rust app is responsible for:
 
-1. menjalankan wizard pertama;
-2. membuat konfigurasi XMRig;
-3. menjalankan dan mengawasi proses XMRig;
-4. menampilkan status dan hashrate;
-5. mengatur autostart bila pengguna memilihnya;
-6. memeriksa pembaruan;
-7. menyediakan uninstall bersih.
+1. running the first wizard;
+2. creating the XMRig configuration;
+3. running and supervising the XMRig process;
+4. showing status and hashrate;
+5. managing autostart if the user chooses it;
+6. checking for updates;
+7. providing a clean uninstall.
 
-Alasannya sederhana: kecepatan mining ditentukan RandomX, cache CPU, RAM, huge pages, dan XMRig. Rust yang tipis memberi overhead kecil tanpa mengorbankan hashrate. Menulis miner RandomX baru akan besar, lama, dan berisiko lebih lambat.
+The reason is simple: mining speed is determined by RandomX, CPU cache,
+RAM, huge pages, and XMRig. A thin Rust layer adds little overhead
+without sacrificing hashrate. Writing a new RandomX miner would be big,
+slow to build, and risky to make slower.
 
-Proses, folder, konfigurasi, dan status mining harus mudah ditemukan pengguna. Aplikasi hanya dipasang pada komputer milik pengguna atau dengan izin pemiliknya.
+The process, folder, configuration, and mining status must be easy for
+the user to find. The app is installed only on the user's own computer
+or with the owner's permission.
 
-## Pengalaman pengguna
+## User experience
 
-### Pemasangan
+### Installation
 
-v0.1 hanya Windows 10/11 x64. Rilis berupa satu arsip portabel:
+v0.1 is Windows 10/11 x64 only. The release is one portable archive:
 
 ```text
 tenax-windows-x64.zip
 SHA256SUMS
 ```
 
-Fokus proyek hanya Windows. Platform lain di luar cakupan desain ini.
+The project focuses only on Windows. Other platforms are out of scope
+for this design.
 
-Isi arsip:
+Archive contents:
 
 ```text
 tenax.exe
@@ -62,113 +72,156 @@ config.example.toml
 README.md
 ```
 
-Pengguna mengekstrak arsip lalu mengeklik `tenax`. Tidak perlu memasang Rust, Python, Visual C++ runtime tambahan, atau layanan sistem untuk mode dasar.
+The user extracts the archive and clicks `tenax`. No Rust, Python,
+extra Visual C++ runtime, or system service is needed for the basic
+mode.
 
-XMRig tidak disimpan sebagai binary di repo. CI rilis mengambil versi XMRig resmi yang dipin, memverifikasi SHA-256 yang dipin, lalu mengemasnya bersama lisensi dan tautan sumbernya. Ini menjaga repo bersih dan rilis tetap sekali klik, termasuk saat komputer target sedang offline setelah arsip dipindahkan.
+XMRig is not stored as a binary in the repo. Release CI fetches the
+pinned official XMRig version, verifies the pinned SHA-256, then
+packages it together with its license and source link. This keeps the
+repo clean and the release one-click, including when the target
+computer is offline after the archive is moved.
 
-### Wizard pertama
+### First wizard
 
-Wizard hanya menanyakan hal yang benar-benar diperlukan:
+The wizard asks only what is truly needed:
 
-1. alamat wallet XMR publik;
-2. pool terisi HashVault; pengguna tetap dapat mengganti endpoint sendiri;
-3. profil CPU: Hemat, Seimbang, atau Maksimal;
-4. mode jalan: selalu atau hanya saat komputer idle;
-5. autostart saat login: ya atau tidak, default ya (persisten).
+1. public XMR wallet address;
+2. pool prefilled with HashVault; the user can still change the
+   endpoint themselves;
+3. CPU profile: Eco, Balanced, or Max;
+4. run mode: always, or only while the computer is idle;
+5. autostart at login: yes or no, default yes (persistent).
 
-Seed phrase dan private key tidak pernah diminta.
+Seed phrases and private keys are never asked for.
 
-Setelah wizard selesai, mining langsung dimulai dan aplikasi tinggal di system tray Windows. Pengaturan tersimpan dalam satu file yang dapat dibaca manusia.
+After the wizard finishes, mining starts immediately and the app lives
+in the Windows system tray. Settings are stored in one human-readable
+file.
 
-### Tray Windows
+### Windows tray
 
-Tray wajib sejak v0.1 dan menjadi antarmuka utama:
+The tray is mandatory since v0.1 and is the main interface:
 
-- klik kiri ikon: jendela status kecil;
-- klik kanan ikon: menu Start/Pause/Resume, profil CPU, mode idle/always, Settings, Logs, autostart, Check update, Exit;
-- tooltip: status, hashrate, profil, dan pool;
-- ikon berbeda untuk mining, pause, dan error;
-- menutup jendela status mengembalikan aplikasi ke tray;
-- Exit dari menu menghentikan XMRig dengan bersih lalu menutup aplikasi;
-- menjalankan `tenax.exe` kedua kali membuka status instance yang sudah berjalan, bukan membuat miner kedua;
-- ikon ditambahkan kembali setelah Windows Explorer restart;
-- notifikasi hanya untuk perubahan status penting dan error, bukan laporan berkala.
+- left-click icon: small status window;
+- right-click icon: Start/Pause/Resume menu, CPU profile, idle/always
+  mode, Settings, Logs, autostart, Check update, Exit;
+- tooltip: status, hashrate, profile, and pool;
+- different icons for mining, pause, and error;
+- closing the status window returns the app to the tray;
+- Exit from the menu stops XMRig cleanly, then closes the app;
+- running `tenax.exe` a second time opens the status of the already
+  running instance, not a second miner;
+- the icon is re-added after Windows Explorer restarts;
+- notifications only for important status changes and errors, not
+  periodic reports.
 
-Jendela setup dan status memakai kontrol native Windows, hitam-putih monokrom, label pendek, dan hanya informasi penting di permukaan. Detail masuk ke Logs. Tidak memakai Electron, Tauri, webview, atau framework GUI besar.
+Setup and status windows use native Windows controls, black-and-white
+monochrome, short labels, and only important information on the
+surface. Detail goes to Logs. No Electron, Tauri, webview, or large
+GUI framework.
 
-### Penggunaan harian
+### Daily use
 
-Perintah minimum:
+Minimum commands:
 
 ```text
-tenax          # wizard bila belum ada config, lalu mulai
+tenax          # wizard if no config yet, then start
 tenax status   # status, hashrate, pool, uptime
-tenax stop     # berhenti bersih
-tenax config   # ubah wallet, pool, profil, mode
-tenax doctor   # cek CPU, RAM, huge pages, engine, pool
-tenax update   # cek dan pasang pembaruan setelah konfirmasi
+tenax stop     # clean stop
+tenax config   # change wallet, pool, profile, mode
+tenax doctor   # check CPU, RAM, huge pages, engine, pool
+tenax update   # check and install updates after confirmation
 tenax uninstall
 ```
 
-CLI tetap tersedia untuk diagnosis dan otomasi, tetapi penggunaan normal tidak membutuhkan konsol.
+The CLI remains available for diagnosis and automation, but normal use
+needs no console.
 
-## Profil sumber daya
+## Resource profiles
 
-| Profil | Target thread | Perilaku |
+| Profile | Thread target | Behavior |
 | --- | ---: | --- |
-| Hemat | sekitar 25% | prioritas rendah, cocok laptop |
-| Seimbang | sekitar 50% | default |
-| Maksimal | hingga 100% | untuk komputer khusus mining |
+| Eco | around 25% | low priority, suits laptops |
+| Balanced | around 50% | default |
+| Max | up to 100% | for dedicated mining computers |
 
-Persentase adalah target jumlah thread, bukan janji persentase CPU yang tepat. RandomX juga dibatasi cache: kebutuhan acuan XMRig adalah 2 MB L3 per thread, dataset fast mode sekitar 2.080 MB per NUMA node, dan cache awal 256 MB. Karena itu CPU dengan banyak thread belum tentu dapat memakai semuanya secara efisien.
+The percentages are thread-count targets, not a promise of exact CPU
+percentage. RandomX is also cache-bound: XMRig's reference need is
+2 MB L3 per thread, fast-mode dataset around 2,080 MB per NUMA node,
+and an initial 256 MB cache. So a CPU with many threads cannot
+necessarily use all of them efficiently.
 
-Mode RAM:
+RAM modes:
 
-- RAM cukup: RandomX fast mode.
-- RAM sempit: light mode, dengan peringatan bahwa hashrate turun jauh.
-- Huge pages diaktifkan bila sistem mengizinkan. XMRig menyebut kenaikan hashrate tipikal 20–30%, dan RandomX dapat naik hingga 50%.
-- MSR mod tidak dipakai. `WinRing0x64.sys` tidak dikemas. Huge pages hanya dipakai bila Windows mengizinkannya tanpa driver tambahan.
+- Enough RAM: RandomX fast mode.
+- Tight RAM: light mode, with a warning that hashrate drops a lot.
+- Huge pages are enabled when the system allows. XMRig cites typical
+  hashrate gains of 20-30%, and RandomX can gain up to 50%.
+- MSR mod is not used. `WinRing0x64.sys` is not packaged. Huge pages
+  are used only when Windows allows them without an extra driver.
 
-## Aturan jalan dan berhenti
+## Run and stop rules
 
-Default aman:
+Safe defaults:
 
-- pause saat laptop memakai baterai;
-- mode idle memakai `pause-on-active` bawaan XMRig, default resume setelah 300 detik tanpa aktivitas;
-- satu instance saja per pengguna;
-- bila XMRig crash, restart terbatas dengan jeda bertambah, lalu berhenti dan tampilkan error;
-- Ctrl+C atau `tenax stop` menghentikan XMRig dengan bersih;
-- autostart default nyala dari wizard, mematikan wajib kunci password;
-- uninstall menghapus autostart dan file aplikasi, lalu menanyakan apakah konfigurasi/wallet address ikut dihapus.
+- pause while the laptop is on battery;
+- idle mode uses XMRig's built-in `pause-on-active`, default resume
+  after 300 seconds without activity;
+- one instance per user;
+- if XMRig crashes, limited restart with growing delay, then stop and
+  show an error;
+- Ctrl+C or `tenax stop` stops XMRig cleanly;
+- autostart defaults on from the wizard; turning it off requires the
+  lock password;
+- uninstall removes autostart and app files, then asks whether the
+  configuration/wallet address should also be deleted.
 
-Pembatas suhu belum masuk v0.1. Suhu CPU di Windows tidak selalu tersedia tanpa driver atau hak khusus. Janji palsu lebih buruk daripada fitur yang ditunda. Perlindungan v0.1 adalah profil CPU, pause baterai, dan mode idle. Pembatas suhu menjadi kandidat lanjutan setelah diuji pada perangkat pengguna.
+A temperature limiter is not in v0.1. CPU temperature on Windows is not
+always available without a driver or special rights. A false promise
+is worse than a deferred feature. v0.1 protection is the CPU profile,
+battery pause, and idle mode. A temperature limiter is a later
+candidate after testing on user devices.
 
 ## Pool
 
-Pool preset v0.1 adalah HashVault:
+The v0.1 preset pool is HashVault:
 
 ```text
-utama:    pool.hashvault.pro:443
-cadangan: pool.hashvault.sh:443
-TLS:      aktif, sertifikat dipin dengan fingerprint
-fee pool: 0,9% menurut halaman HashVault saat desain dibuat
-payout:   minimum dapat diatur mulai 0,001 XMR; default wallet 0,11 XMR
+primary:  pool.hashvault.pro:443
+backup:   pool.hashvault.sh:443
+TLS:      on, certificate pinned by fingerprint
+pool fee: 0.9% per the HashVault page when this design was made
+payout:   minimum configurable from 0.001 XMR; wallet default 0.11 XMR
 ```
 
-HashVault memilih server berdasarkan posisi geografis dari hostname utama. Domain `.sh` adalah mirror cadangan resmi untuk pool, akun, saldo, statistik, dan API yang sama; HashVault menganjurkan domain itu dimasukkan sebagai failover.
+HashVault picks a server by geographic position from the primary
+hostname. The `.sh` domain is the official backup mirror for the same
+pool, account, balance, statistics, and API; HashVault recommends
+adding that domain as failover.
 
-Wizard harus mengingatkan pengguna menurunkan threshold payout di dashboard HashVault bila hashrate kecil. Minimum 0,001 XMR bukan default; tanpa diubah, payout menunggu 0,11 XMR.
+The wizard must remind the user to lower the payout threshold in the
+HashVault dashboard when hashrate is small. The 0.001 XMR minimum is
+not the default; unchanged, payout waits for 0.11 XMR.
 
-Fingerprint TLS tidak ditulis dari ingatan. Saat implementasi, fingerprint diambil dari konfigurasi resmi HashVault yang berlaku, diuji terhadap kedua endpoint, lalu dipin di kode dan dicatat di catatan rilis. Bila fingerprint berubah, aplikasi gagal tertutup dan menampilkan error yang jelas.
+The TLS fingerprint is not written from memory. At implementation
+time, the fingerprint is taken from the current official HashVault
+configuration, tested against both endpoints, then pinned in code and
+recorded in the release notes. If the fingerprint changes, the app
+fails closed and shows a clear error.
 
-P2Pool tidak masuk MVP. P2Pool menarik karena terdesentralisasi dan tanpa fee pool, tetapi membutuhkan `monerod` dan proses P2Pool yang tersinkron. Itu bertentangan dengan tujuan portabel dan sekali klik pada laptop lama. P2Pool dapat menjadi mode lanjutan untuk satu komputer utama, bukan dipasang di setiap laptop.
+P2Pool is not in the MVP. P2Pool is attractive because it is
+decentralized and has no pool fee, but it needs `monerod` and a synced
+P2Pool process. That conflicts with the portable one-click goal on old
+laptops. P2Pool can be a later mode for one main computer, not
+installed on every laptop.
 
-## Konfigurasi
+## Configuration
 
-Satu file `config.toml` di folder aplikasi untuk mode portabel:
+One `config.toml` file in the app folder for portable mode:
 
 ```toml
-wallet = "ALAMAT_XMR_PUBLIK"
+wallet = "PUBLIC_XMR_ADDRESS"
 worker = "laptop-1"
 pool = "pool.hashvault.pro:443"
 pool_backup = "pool.hashvault.sh:443"
@@ -182,362 +235,413 @@ autostart = true
 donate_level = 1
 ```
 
-`donate_level` adalah donasi bawaan XMRig dan harus ditampilkan terang-terangan di wizard.
+`donate_level` is XMRig's built-in donation and must be shown openly
+in the wizard.
 
-Konfigurasi XMRig dihasilkan dari file ini. Pengguna tidak perlu mengedit JSON XMRig secara manual.
+The XMRig configuration is generated from this file. The user does not
+need to edit XMRig JSON manually.
 
-## Arsitektur kode
+## Code architecture
 
-Satu crate Rust, tanpa workspace dan tanpa plugin:
+One Rust crate, no workspace and no plugins:
 
 ```text
 src/
-  main.rs       # CLI dan alur utama
-  config.rs     # baca, validasi, tulis config.toml
-  engine.rs     # buat config XMRig, jalankan, awasi, hentikan
-  doctor.rs     # cek perangkat dan engine
-  platform.rs   # autostart dan path Windows
-  tray.rs       # ikon tray, menu, tooltip, notifikasi
-  window.rs     # jendela setup dan status native Windows
-  update.rs     # cek rilis dan verifikasi checksum
+  main.rs       # CLI and main flow
+  config.rs     # read, validate, write config.toml
+  engine.rs     # build XMRig config, run, supervise, stop
+  doctor.rs     # check device and engine
+  platform.rs   # autostart and Windows paths
+  tray.rs       # tray icon, menu, tooltip, notifications
+  window.rs     # native Windows setup and status windows
+  update.rs     # check releases and verify checksums
 ```
 
-Scaffold awal memakai nol dependensi eksternal: parser konfigurasi kecil,
-generator JSON XMRig, dan tray Win32 langsung lewat FFI `std`. Dependensi
-hanya ditambah bila kebutuhan nyata membuktikannya, misalnya verifikasi
-checksum pembaruan atau klien HTTPS.
+The initial scaffold uses zero external dependencies: a small config
+parser, an XMRig JSON generator, and a Win32 tray directly through
+`std` FFI. Dependencies are added only when a real need proves it,
+for example update checksum verification or an HTTPS client.
 
-Tidak memakai async runtime besar hanya untuk mengawasi satu proses anak. Thread standar dan polling ringan cukup.
+No large async runtime just to supervise one child process. Standard
+threads and light polling are enough.
 
-Status diambil dari HTTP API XMRig yang hanya bind ke `127.0.0.1`, memakai token acak per instalasi. API tidak dibuka ke LAN pada MVP.
+Status comes from the XMRig HTTP API bound only to `127.0.0.1`, using
+a random per-install token. The API is not opened to the LAN in the
+MVP.
 
-## Fokus Windows dan rilis
+## Windows focus and release
 
-Target hanya Windows 10/11 x64. Repo dibuat privat terlebih dahulu.
+Target is Windows 10/11 x64 only. The repo was made private first,
+then published as a clean squash under MIT.
 
-CI GitHub Actions:
+GitHub Actions CI:
 
 - `cargo fmt --check`;
 - `cargo clippy -- -D warnings`;
 - `cargo test`;
-- build release Windows x64;
-- ambil XMRig resmi versi terpin;
-- verifikasi SHA-256 XMRig;
-- kemas arsip portabel;
-- hasilkan `SHA256SUMS`;
-- unggah artefak hanya untuk tag rilis.
+- Windows x64 release build;
+- fetch the pinned official XMRig version;
+- verify the XMRig SHA-256;
+- package the portable archive;
+- produce `SHA256SUMS`;
+- upload artifacts only for release tags.
 
-### Gerbang Windows Defender dan SmartScreen
+### Windows Defender and SmartScreen gate
 
-Target rilis privat adalah `tenax.exe` bersih dari deteksi malware/PUA pada Windows 10/11 yang diperbarui. Sertifikat OV tidak dipakai. Karena binary tidak ditandatangani, peringatan SmartScreen tetap mungkin muncul dan diterima sebagai batas v0.1 privat. Target Defender adalah gerbang pengujian, bukan janji yang dapat diberikan hanya dari desain: Microsoft tidak menyediakan program known-list atau pencegahan false positive untuk developer.
+The release target is a `tenax.exe` clean of malware/PUA detection on
+updated Windows 10/11. No OV certificate is used. Because the binary
+is unsigned, a SmartScreen warning may still appear and is accepted
+as a v0.1 limit. The Defender target is a test gate, not a promise
+that design alone can give: Microsoft provides no known-list program
+or false-positive prevention for developers.
 
-Risiko terbesar bukan aplikasi Rust-nya, melainkan mesin mining. XMRig resmi dapat dikenali Defender sebagai CoinMiner/PUA karena kategori mining memang diawasi. Mengganti nama file, mengemas ulang, atau menyamarkan binary bukan solusi dan tidak dilakukan.
+The biggest risk is not the Rust app, but the mining engine. Official
+XMRig can be recognized by Defender as CoinMiner/PUA because the
+mining category is watched. Renaming files, repackaging, or disguising
+the binary is not a solution and is not done.
 
-Syarat desain untuk menekan false alarm:
+Design requirements to suppress false alarms:
 
-1. Binary tidak ditandatangani dan tidak memakai sertifikat OV. Tanda tangan self-signed juga tidak dipakai karena tidak membangun kepercayaan publik.
-2. Metadata Windows lengkap dan konsisten: nama produk, perusahaan/penerbit, deskripsi, versi, dan ikon.
-3. Tidak memakai packer, obfuscator, UPX, dropper, script installer, atau binary hasil modifikasi yang tidak jelas asal-usulnya.
-4. `WinRing0x64.sys` tidak dikemas dan MSR mod dimatikan.
-5. XMRig hanya diambil dari rilis resmi, versi dan SHA-256 dipin, lalu diverifikasi di CI.
-6. Aplikasi tidak mengubah pengaturan Defender dan tidak membuat pengecualian sendiri.
-7. Setiap kandidat rilis diuji pada VM Windows 10 dan Windows 11 bersih dengan Defender serta intelligence terbaru: unduh, ekstrak/pasang, jalankan wizard, mining, pause, autostart, update, dan uninstall.
-8. Pengujian mencakup PUA protection mode audit dan block, SmartScreen, serta Smart App Control bila tersedia.
-9. Bila `tenax.exe` atau installer terdeteksi, file persis yang dirilis diajukan sebagai software developer ke Microsoft Security Intelligence dan rilis ditahan sampai ada keputusan final.
-10. Checksum, catatan rilis, dan asal XMRig diterbitkan bersama artefak.
+1. The binary is unsigned and uses no OV certificate. Self-signed
+   signatures are also not used, because they build no public trust.
+2. Complete, consistent Windows metadata: product name,
+   company/publisher, description, version, and icon.
+3. No packer, obfuscator, UPX, dropper, installer script, or modified
+   binary of unclear origin.
+4. `WinRing0x64.sys` is not packaged and MSR mod is off.
+5. XMRig is fetched only from the official release, version and
+   SHA-256 pinned, then verified in CI.
+6. The app does not change Defender settings and does not create its
+   own exclusions.
+7. Every release candidate is tested on clean Windows 10 and Windows
+   11 VMs with the latest Defender and intelligence: download,
+   extract/install, run the wizard, mine, pause, autostart, update,
+   and uninstall.
+8. Testing covers PUA protection in audit and block modes,
+   SmartScreen, and Smart App Control when available.
+9. If `tenax.exe` or the installer is detected, the exact released
+   file is submitted as a software developer to Microsoft Security
+   Intelligence and the release is held until a final decision.
+10. Checksums, release notes, and XMRig origin are published with the
+    artifact.
 
-Bila XMRig tetap terdeteksi sebagai CoinMiner/PUA setelah pengujian dan pengajuan ke Microsoft, v0.1 tidak boleh diklaim bebas false alarm. Pilihan yang tersisa harus diputuskan sebelum rilis: pengguna mengizinkan file secara manual di komputernya sendiri, mengganti strategi mesin mining, atau menunda rilis.
+If XMRig is still detected as CoinMiner/PUA after testing and
+submission to Microsoft, v0.1 must not be claimed free of false
+alarms. The remaining choices must be decided before release: the
+user manually allows the file on their own computer, the mining
+engine strategy changes, or the release is postponed.
 
-## Keamanan dan privasi
+## Security and privacy
 
-- Hanya alamat wallet publik yang disimpan.
-- Tidak ada telemetri `tenax`.
-- Tidak ada koneksi keluar selain pool, cek pembaruan yang diminta/disetujui, dan unduhan rilis.
-- Pool memakai TLS bila endpoint mendukungnya.
-- Pembaruan hanya dipasang setelah konfirmasi; checksum diverifikasi dan versi lama dipertahankan untuk rollback.
-- File konfigurasi memakai ACL pengguna saat ini pada Windows.
-- Log tidak mencatat token API.
-- Nama worker default tidak memakai nama asli pengguna atau nomor seri perangkat.
+- Only the public wallet address is stored.
+- No `tenax` telemetry.
+- No outbound connections besides the pool, requested/approved update
+  checks, and release downloads.
+- The pool uses TLS when the endpoint supports it.
+- Updates are installed only after confirmation; checksums are
+  verified and the old version is kept for rollback.
+- The config file uses the current user's ACL on Windows.
+- Logs do not record the API token.
+- The default worker name does not use the user's real name or device
+  serial number.
 
-## Uji kelayakan ekonomi
+## Economic feasibility test
 
-Sebelum mining 24 jam, `doctor` dan masa uji harus menjawab:
+Before mining 24 hours, `doctor` and a trial period must answer:
 
 ```text
-hashrate stabil (H/s)
-konsumsi tambahan dari dinding (W)
-tarif listrik (Rp/kWh)
-perkiraan XMR per hari
-nilai hasil per hari
-biaya listrik per hari
+stable hashrate (H/s)
+extra wall consumption (W)
+electricity tariff (Rp/kWh)
+estimated XMR per day
+value of output per day
+electricity cost per day
 ```
 
-Rumus biaya:
+Cost formula:
 
 ```text
-biaya/hari = watt_tambahan / 1000 × 24 × tarif_Rp_per_kWh
+cost/day = extra_watts / 1000 x 24 x tariff_Rp_per_kWh
 ```
 
-Laptop lama dapat menghasilkan XMR tetapi tetap rugi setelah listrik, panas, bunyi kipas, dan keausan baterai dihitung. Profil paling cepat belum tentu profil paling masuk akal; yang dicari adalah H/s per watt yang masih nyaman.
+An old laptop can produce XMR yet still lose money once electricity,
+heat, fan noise, and battery wear are counted. The fastest profile is
+not necessarily the most sensible; what matters is comfortable H/s
+per watt.
 
-## Tahapan
+## Stages
 
-### v0.1 — bukti jalan
+### v0.1 - proof it runs
 
 - Windows x64;
-- wizard jendela native Windows;
-- tray dengan status, menu kontrol, tooltip, dan notifikasi error;
-- konfigurasi TOML;
-- XMRig terpin dalam arsip rilis;
-- profil Hemat/Seimbang/Maksimal;
-- pause baterai dan mode idle;
+- native Windows wizard window;
+- tray with status, control menu, tooltip, and error notifications;
+- TOML configuration;
+- pinned XMRig in the release archive;
+- Eco/Balanced/Max profiles;
+- battery pause and idle mode;
 - status, stop, doctor, uninstall;
-- autostart persisten (Scheduled Task logon + fallback registry);
-- tes konfigurasi dan pembuatan config XMRig.
+- persistent autostart (Scheduled Task logon + registry fallback);
+- config and XMRig-config generation tests.
 
-### v0.2 — pematangan Windows
+### v0.2 - Windows maturation
 
-- pembaruan terverifikasi;
-- laporan kegagalan pool yang lebih rinci;
-- hasil uji Defender dipantau pada setiap rilis.
+- verified updates;
+- more detailed pool failure reports;
+- Defender test results monitored on every release.
 
-### v0.3 — hanya bila terbukti perlu
+### v0.3 - only if proven necessary
 
-- pembatas suhu per perangkat yang teruji;
-- jadwal jam tertentu;
-- dashboard LAN dengan autentikasi;
-- mode P2Pool untuk komputer utama.
+- per-device tested temperature limiter;
+- specific-hours schedule;
+- authenticated LAN dashboard;
+- P2Pool mode for a main computer.
 
-## Yang sengaja dilewati
+## Deliberately skipped
 
-- Menulis ulang RandomX dalam Rust.
-- GUI besar, Electron, webview, database, akun pengguna, cloud dashboard.
-- Mengelola banyak komputer dari satu server pada MVP.
+- Rewriting RandomX in Rust.
+- Large GUI, Electron, webview, database, user accounts, cloud
+  dashboard.
+- Managing many computers from one server in the MVP.
 - GPU mining.
-- Koin selain XMR.
+- Coins other than XMR.
 
-## Keputusan yang masih terbuka
+## Still-open decisions
 
-1. Bila XMRig tetap terdeteksi CoinMiner/PUA, izin manual pengguna diterima atau strategi mesin diganti.
+1. If XMRig is still detected as CoinMiner/PUA, is manual user
+   allowance accepted, or does the engine strategy change?
 
-Keputusan terkunci Kamis, 24 Desember 2026: nama Tenax (`tenax-xmr`), fokus Windows, repo privat dulu, pool preset HashVault, tray wajib sejak v0.1, dan tanpa sertifikat OV.
+Decisions locked Thursday, 24 December 2026: the name Tenax
+(`tenax-xmr`), Windows focus, private repo first, HashVault preset
+pool, tray mandatory since v0.1, and no OV certificate.
 
-## Sumber desain
+## Design sources
 
-- Repositori inspirasi: <https://github.com/operationalguy/silent-XMR-miner>
-- Dokumentasi CPU XMRig: <https://xmrig.com/docs/miner/config/cpu>
-- Panduan optimasi RandomX: <https://xmrig.com/docs/miner/randomx-optimization-guide>
-- Dokumentasi huge pages: <https://xmrig.com/docs/miner/hugepages>
-- Opsi command line XMRig: <https://xmrig.com/docs/miner/command-line-options>
+- Inspiration repository: <https://github.com/operationalguy/silent-XMR-miner>
+- XMRig CPU documentation: <https://xmrig.com/docs/miner/config/cpu>
+- RandomX optimization guide: <https://xmrig.com/docs/miner/randomx-optimization-guide>
+- Huge pages documentation: <https://xmrig.com/docs/miner/hugepages>
+- XMRig command-line options: <https://xmrig.com/docs/miner/command-line-options>
 - HashVault Monero: <https://hashvault.pro/monero>
 - Microsoft, software developer FAQ: <https://learn.microsoft.com/en-us/defender-xdr/developer-faq>
 
-## Kunci password
+## Password lock
 
-Setup pertama wajib password (min 6); config hanya menyimpan
-`lock = "salt:hash"` (SHA-256 murni std, salt acak RNG OS, 100k
-iterasi, modul `lock`). Tray Pause/Exit/mematikan Autostart dan CLI autostart-off/
-uninstall wajib password benar bila lock terisi; Start/Resume bebas.
-Config lama tanpa lock diizinkan, doctor WARN. Lupa = hapus
-config.toml. Batas: cegah klik sembarang saja; akses admin/file
-config tetap bisa kill proses/hapus config. Bukan enkripsi.
+First setup requires a password (min 6); config stores only
+`lock = "salt:hash"` (pure-std SHA-256, random OS-RNG salt, 100k
+iterations, `lock` module). Tray Pause/Exit/turning Autostart off and
+CLI autostart-off/uninstall require the correct password when a lock
+is set; Start/Resume are free. Old configs without a lock are
+allowed, doctor WARN. Forgot it = delete config.toml. Limit: prevents
+casual clicks only; admin/config-file access can still kill the
+process/delete the config. Not encryption.
 
-## Persistensi
+## Persistence
 
-Keputusan pemilik Kamis, 24 Desember 2026: Tenax tidak mati karena
-komputer/laptop restart atau shutdown. Mekanisme tanpa admin/service
-(service ditolak: butuh admin, risiko Defender):
+Owner decision Thursday, 24 December 2026: Tenax must not die because
+the computer/laptop restarts or shuts down. Mechanism without
+admin/service (service rejected: needs admin, Defender risk):
 
-- Scheduled Task user `Tenax`: trigger logon, delay 30 detik,
-  restart-on-failure 3x/1 menit (tray crash hidup lagi, Exit bersih
-  tidak), baterai tidak menghentikan, StartWhenAvailable. Gagal
-  pasang (policy) -> fallback registry Run HKCU. Config autostart
-  nyala + task hilang = tray memasang ulang saat mulai (self-heal).
-- Desired state atomik di `tenax.state`: running/paused/stopped.
-  Start/Resume=running, Pause=paused, Exit sengaja=stopped.
-  Shutdown/restart (WM_ENDSESSION) stop engine bersih tanpa mengubah
-  desired: login berikut mining lanjut seperti semula. Pause manual
-  tetap jeda; Exit tetap berhenti sampai Start manual. File state
-  rusak/hilang dibaca running (persisten adalah default).
-- Engine crash: supervisor restart terbatas (sudah ada). Tray crash:
-  restart-on-failure task. Sleep/hibernate bangun
-  (WM_POWERBROADCAST): status basi dibuang, tick seketika. Explorer
-  restart (TaskbarCreated): ikon tray dipasang lagi. Single-instance
-  tetap: instance kedua ditolak.
-- Batas: lanjut setelah login user, bukan sebelum login; laptop mati
-  total berhenti; admin/user tetap bisa mematikan task/proses/file
-  manual. Kunci password cegah mematikan lewat Tenax saja.
+- User Scheduled Task `Tenax`: logon trigger, 30-second delay,
+  restart-on-failure 3x/1 minute (a crashed tray revives, a clean Exit
+  does not), battery does not stop it, StartWhenAvailable. Install
+  failure (policy) -> fallback registry Run HKCU. Autostart on in
+  config + missing task = the tray reinstalls it at start (self-heal).
+- Atomic desired state in `tenax.state`: running/paused/stopped.
+  Start/Resume=running, Pause=paused, deliberate Exit=stopped.
+  Shutdown/restart (WM_ENDSESSION) stops the engine cleanly without
+  changing desired: mining resumes as before at next login. Manual
+  Pause stays paused; Exit stays stopped until a manual Start. A
+  corrupt/missing state file reads as running (persistent is the
+  default).
+- Engine crash: limited supervisor restart (already present). Tray
+  crash: task restart-on-failure. Wake from sleep/hibernate
+  (WM_POWERBROADCAST): stale status dropped, immediate tick. Explorer
+  restart (TaskbarCreated): tray icon reinstalled. Single-instance
+  stays: a second instance is rejected.
+- Limit: resumes after user login, not before login; a fully
+  powered-off laptop stops; admin/user can still disable the
+  task/process/files manually. The password lock only prevents
+  stopping through Tenax.
 
-### Rencana penguatan persistensi
+### Persistence hardening plan
 
-Status: desain yang disetujui pemilik Jumat, 25 Desember 2026 untuk
-dicatat dulu; belum diimplementasikan. Baseline yang sudah ada:
-autostart login, restart-on-failure, fallback registry, self-heal task,
-desired state, lanjut sesudah shutdown/sleep, dan failover HashVault.
+Status: design approved by the owner Friday, 25 December 2026 to be
+recorded first; not yet implemented. Existing baseline: login
+autostart, restart-on-failure, registry fallback, task self-heal,
+desired state, resume after shutdown/sleep, and HashVault failover.
 
-Urutan pengerjaan yang direkomendasikan:
+Recommended work order:
 
-#### Paket inti
+#### Core package
 
-1. **Trigger berkala 5 menit.** Scheduled Task `Tenax` mendapat trigger
-   berkala selain logon, dengan `IgnoreNew` agar tidak membuat instance
-   kedua. Bila proses tray dibunuh paksa sedangkan autostart nyala dan
-   desired state bukan `stopped`, Tenax hidup lagi paling lambat pada
-   trigger berikut. Desired `paused` menghidupkan tray dalam keadaan
-   jeda, bukan memaksa mining. Exit sah dengan password
-   (`stopped`), autostart mati, dan uninstall tidak dilawan.
-2. **Heartbeat + watchdog.** Tenax menulis heartbeat atomik tiap
-   60 detik: waktu, versi, desired state, status engine, pool,
-   hashrate, dan jumlah restart. Supervisor menganggap engine macet
-   bila API lokal basi atau hashrate nol terus-menerus selama ambang
-   yang ditetapkan (awal: 5 menit) padahal kondisi seharusnya mining.
-   Mode idle, pause baterai, pause manual, dan gangguan pool yang
-   terdeteksi tidak dihitung sebagai macet. Guardian kelak memakai
-   heartbeat basi >5 menit sebagai tanda tray tidak sehat.
-3. **Backup config + state.** Sesudah config/state berhasil dibaca atau
-   diubah, simpan salinan terakhir yang valid secara atomik beserta
-   checksum. Bila file utama rusak, pulihkan hanya dari backup yang
-   checksum dan parse-nya valid; file utama yang masih valid tidak
-   pernah ditimpa backup lama. Backup lokal mengikuti ACL user dan
-   tidak dikirim ke peer. Backup terenkripsi guardian tetap rencana
-   terpisah di `docs/guardian-iroh.md`.
-4. **Crash-loop backoff.** Restart engine/perbaikan yang gagal memakai
-   jeda naik bertahap (awal: 1, 2, 4, 8, 16, lalu maks 30 menit).
-   Penghitung reset sesudah stabil 30 menit. Circuit breaker mencegah
-   loop restart menghabiskan CPU, menulis log, dan memberi status jelas
-   di `doctor`; pemulihan tetap dicoba pada jeda berikut.
-5. **Health log ringkas.** Log kejadian berputar maks 1 MB: mulai,
-   berhenti sah, crash, restart, heartbeat macet, pemulihan config,
-   perubahan desired state, dan sebab terakhir berhenti. `doctor`
-   merangkum uptime, jumlah restart, kegagalan terakhir, dan kesehatan
-   trigger/task. Log tidak memuat wallet, password, hash kunci, atau
-   token API.
+1. **5-minute periodic trigger.** The `Tenax` Scheduled Task gains a
+   periodic trigger besides logon, with `IgnoreNew` so it never
+   creates a second instance. If the tray process is force-killed
+   while autostart is on and desired state is not `stopped`, Tenax
+   revives by the next trigger at the latest. Desired `paused`
+   revives the tray in a paused state, not forced mining. A lawful
+   Exit with password (`stopped`), autostart off, and uninstall are
+   not fought.
+2. **Heartbeat + watchdog.** Tenax writes an atomic heartbeat every
+   60 seconds: time, version, desired state, engine status, pool,
+   hashrate, and restart count. The supervisor treats the engine as
+   hung if the local API is stale or hashrate is continuously zero
+   for a set threshold (initial: 5 minutes) while conditions say it
+   should be mining. Idle mode, battery pause, manual pause, and a
+   detected pool outage do not count as hung. A future guardian uses
+   a heartbeat stale by >5 minutes as a sign the tray is unhealthy.
+3. **Config + state backup.** After config/state is successfully read
+   or changed, save the last valid copy atomically with a checksum.
+   If the main file is corrupt, restore only from a backup whose
+   checksum and parse are valid; a still-valid main file is never
+   overwritten by an old backup. Local backups follow the user ACL
+   and are not sent to peers. Guardian encrypted backup remains a
+   separate plan in `docs/guardian-iroh.md`.
+4. **Crash-loop backoff.** Failed engine restarts/repairs use a
+   growing delay (initial: 1, 2, 4, 8, 16, then max 30 minutes). The
+   counter resets after 30 stable minutes. A circuit breaker stops a
+   restart loop from eating CPU and writing logs, and gives a clear
+   status in `doctor`; recovery is still tried at the next delay.
+5. **Compact health log.** Rotating event log, max 1 MB: start,
+   lawful stop, crash, restart, hung heartbeat, config recovery,
+   desired-state changes, and the last stop reason. `doctor`
+   summarizes uptime, restart count, last failure, and trigger/task
+   health. The log contains no wallet, password, lock hash, or API
+   token.
 
-#### Tahap berikut
+#### Next stage
 
-6. **Guardian + cache perbaikan offline.** Guardian terpisah menyimpan
-   paket perbaikan bertanda tangan di folder berbeda. Bila
-   `tenax.exe` atau `engine/xmrig.exe` hilang/rusak, guardian
-   memverifikasi manifest + hash lalu memasang ulang tanpa menunggu
-   peer/Iroh. Config, state, dan password kunci tidak ditimpa.
-7. **Rollback A/B.** Simpan versi sehat terakhir sebagai slot cadangan.
-   Versi baru wajib lolos gerbang heartbeat dan status engine; bila
-   gagal dalam masa uji, kembali otomatis ke slot sehat dan catat
-   sebabnya. Downgrade manual tetap keputusan user.
-8. **Path self-heal.** Saat Tenax mulai dari lokasi baru dan autostart
-   memang nyala, perbarui action Scheduled Task ke path `tenax.exe`
-   yang sedang berjalan. Guardian menyimpan lokasi instalasi kanonis
-   agar folder yang dipindah tidak membuat task menunjuk file hilang.
-9. **Trigger sesi.** Unlock, koneksi/putus RDP, dan bangun dari
-   sleep/hibernate memicu pemeriksaan ulang desired state, baterai,
-   idle, ikon tray, dan kesehatan engine. Trigger sesi tidak mengubah
-   Pause/Exit sah menjadi mining.
-10. **Thermal + baterai guard.** Pause sebelum suhu/baterai mencapai
-    batas kritis dan resume dengan hysteresis sesudah aman. Sensor
-    suhu Windows yang tidak andal tidak boleh menjadi satu-satunya
-    penentu; pembacaan harus teruji per perangkat dan kegagalan sensor
-    dicatat, bukan diam-diam mematikan mining selamanya.
+6. **Guardian + offline repair cache.** A separate guardian stores a
+   signed repair package in a different folder. If `tenax.exe` or
+   `engine/xmrig.exe` is missing/corrupt, the guardian verifies the
+   manifest + hash, then reinstalls without waiting for a peer/Iroh.
+   Config, state, and the lock password are not overwritten.
+7. **A/B rollback.** Keep the last healthy version as a backup slot.
+   A new version must pass the heartbeat and engine-status gates; if
+   it fails within the trial period, return automatically to the
+   healthy slot and record the reason. Manual downgrade remains a
+   user decision.
+8. **Path self-heal.** When Tenax starts from a new location and
+   autostart is indeed on, update the Scheduled Task action to the
+   running `tenax.exe` path. The guardian stores the canonical
+   install location so a moved folder does not leave the task
+   pointing at a missing file.
+9. **Session triggers.** Unlock, RDP connect/disconnect, and waking
+   from sleep/hibernate trigger a re-check of desired state, battery,
+   idle, tray icon, and engine health. Session triggers do not turn
+   a lawful Pause/Exit into mining.
+10. **Thermal + battery guard.** Pause before temperature/battery
+    reaches a critical limit and resume with hysteresis once safe.
+    An unreliable Windows temperature sensor must not be the sole
+    decider; readings must be tested per device and sensor failure
+    recorded, not silently stopping mining forever.
 
-#### Batas dan penerimaan
+#### Limits and acceptance
 
-- Tetap tanpa Windows Service/admin dan tanpa jalan sebelum login.
-- Semua trigger, guardian, cache, dan log terlihat oleh user;
-  uninstall menghapus trigger/guardian dan menanyakan nasib
-  config/cache. Tenax tidak mengubah pengaturan Defender.
-- Persistensi tidak melawan Exit sah, Pause manual, autostart mati,
-  uninstall, atau admin yang sengaja menghapus komponen.
-- Uji penerimaan minimum: bunuh tray paksa, bunuh/macetsimulasi
-  engine, rusak config/state, crash berulang, pindah folder, unlock,
-  RDP, sleep/resume, restart/shutdown, Exit sah, autostart mati, dan
-  uninstall. Tiap skenario harus membuktikan desired state dihormati.
+- Still no Windows Service/admin and no running before login.
+- All triggers, guardian, cache, and logs are visible to the user;
+  uninstall removes trigger/guardian and asks about config/cache.
+  Tenax does not change Defender settings.
+- Persistence does not fight a lawful Exit, manual Pause, autostart
+  off, uninstall, or an admin deliberately removing components.
+- Minimum acceptance tests: force-kill the tray, kill/simulate a
+  hung engine, corrupt config/state, repeated crashes, move the
+  folder, unlock, RDP, sleep/resume, restart/shutdown, lawful Exit,
+  autostart off, and uninstall. Every scenario must prove the
+  desired state is honored.
 
-### Desain tahan banting
+### Resilience design
 
-Status: disetujui pemilik Jumat, 25 Desember 2026 untuk dicatat di
-desain dulu; belum diimplementasikan. Fokusnya persistensi dan
-ketahanan terhadap crash, mati listrik, file rusak, proses macet,
-update terputus, dan kegagalan sebagian.
+Status: approved by the owner Friday, 25 December 2026 to be recorded
+in the design first; not yet implemented. Focus: persistence and
+resilience against crashes, power loss, corrupt files, hung
+processes, interrupted updates, and partial failures.
 
-Prinsip:
+Principles:
 
-- Pisah proses dan tanggung jawab agar satu kegagalan tidak
-  menjatuhkan semuanya.
-- Semua operasi Start/Pause/Resume/Exit/repair/update idempotent:
-  aman diulang sesudah crash.
-- State transaksional dan terverifikasi; tidak ada file setengah
-  tertulis yang dipercaya.
-- Degradasi anggun: fitur yang gagal dimatikan/dibatasi, fungsi sehat
-  tetap jalan, sebabnya terlihat di status/log/doctor.
-- Persistensi tidak melawan Exit sah, Pause manual, autostart mati,
-  uninstall, atau admin yang sengaja menghapus komponen.
+- Separate processes and responsibilities so one failure does not
+  bring everything down.
+- All Start/Pause/Resume/Exit/repair/update operations are
+  idempotent: safe to repeat after a crash.
+- Transactional, verified state; no half-written file is trusted.
+- Graceful degradation: a failing feature is disabled/limited,
+  healthy functions keep running, and the cause is visible in
+  status/log/doctor.
+- Persistence does not fight a lawful Exit, manual Pause, autostart
+  off, uninstall, or an admin deliberately removing components.
 
-Rancangan:
+Design:
 
-1. **Tiga proses terpisah.** Tray/UI, supervisor mining, dan guardian
-   dipisah. UI macet tidak menghentikan mining; supervisor mati
-   dihidupkan guardian; guardian mati dihidupkan Scheduled Task.
-   Komunikasi lokal memakai kanal ber-ACL user dan pesan berversi.
-2. **Windows Job Object untuk XMRig.** Engine dimasukkan ke job agar
-   tidak menjadi proses yatim, proses anak ikut dibersihkan, dan batas
-   CPU/RAM dapat ditegakkan. Identitas proses memakai PID + waktu
-   pembuatan proses agar PID yang dipakai ulang tidak salah dibunuh.
-3. **Intent journal.** Sebelum aksi penting, Tenax mencatat niat,
-   generasi, dan tahap aksi. Crash di tengah Start/Pause/Exit/update/
-   repair direkonsiliasi saat hidup lagi: selesaikan tahap yang aman
-   atau rollback ke keadaan valid terakhir.
-4. **State A/B + checksum + fsync.** Config/state disimpan bergantian
-   ke dua slot dengan nomor generasi dan checksum, ditulis atomik dan
-   di-fsync pada titik commit. Slot rusak ditolak; slot valid terbaru
-   dipakai. Mati listrik saat menulis tidak merusak keduanya.
-5. **Mirror state file + registry.** Ringkasan desired state dan
-   generasi dicerminkan ke registry user sebagai cadangan bila file
-   rusak, disk penuh, atau folder tidak bisa ditulis. Rekonsiliasi
-   memilih generasi valid terbaru; mirror bukan tempat wallet,
-   password, hash kunci, atau token.
-6. **Mutual watchdog + fencing.** Tenax dan guardian saling memeriksa
-   heartbeat. Lease kepemilikan dan nomor generasi mencegah proses
-   lama yang bangun terlambat mengganggu instance baru atau membuat
-   dua miner berjalan bersamaan.
-7. **RegisterApplicationRestart.** Tenax mendaftarkan restart aplikasi
-   Windows untuk crash/Windows Update sebagai lapis tambahan selain
-   Scheduled Task dan fallback registry. Desired `stopped`, autostart
-   mati, dan uninstall tetap tidak dilawan.
-8. **Startup self-test + degraded mode.** Saat mulai, periksa config,
-   state, hash binary/engine, izin folder, ruang disk, Scheduled
-   Task, API lokal, DNS/TLS pool, dan heartbeat lama. Kegagalan
-   menghasilkan mode aman/terbatas dengan sebab jelas, bukan mati
-   total atau loop restart.
-9. **Transaksi update/repair.** Tahap unduh, verifikasi manifest/hash,
-   staging, pasang, uji heartbeat, commit, dan rollback dicatat di
-   journal. File terkunci antivirus/proses lain dicoba ulang dengan
-   backoff. Putus di tengah tidak meninggalkan instalasi setengah jadi.
-10. **Isolasi XMRig.** Engine berjalan hak minimum, folder data
-    terpisah dari binary, ACL user saja. Sandbox/restricted token
-    yang lebih ketat hanya dipakai bila uji Windows membuktikan
-    huge pages, jaringan pool, dan API lokal tetap bekerja.
-11. **Tahan tekanan resource.** Prioritas proses di bawah normal,
-    thread dinaikkan bertahap sesudah resume/start, dan pemantauan
-    kebocoran RAM/handle/GDI. Tekanan resource menurunkan beban
-    bertahap sebelum engine dipaksa restart.
-12. **Black box lokal.** Ring buffer kejadian terakhir, health log
-    berputar, Event Log Windows untuk kejadian penting, dan minidump
-    lokal opsional. `doctor` menampilkan sebab mati terakhir, jumlah
-    restart, MTTR pemulihan, dan komponen yang sedang degraded.
-    Rahasia tidak masuk log/dump yang dibagikan.
-13. **Uji kekacauan + soak test.** Matriks uji wajib: kill tray/
-    supervisor/guardian/engine, proses macet, config/state dirusak,
-    disk penuh/folder read-only, jam sistem melompat, jaringan/pool
-    putus, Explorer mati, lock/unlock, RDP, sleep/hibernate/resume,
-    Windows Update restart, update/repair terputus, file terkunci,
-    dan soak test 72 jam. Tiap skenario membuktikan desired state,
-    single-instance, rollback, dan tidak ada proses yatim.
+1. **Three separate processes.** Tray/UI, mining supervisor, and
+   guardian are split. A hung UI does not stop mining; a dead
+   supervisor is revived by the guardian; a dead guardian is revived
+   by the Scheduled Task. Local communication uses a user-ACL channel
+   and versioned messages.
+2. **Windows Job Object for XMRig.** The engine goes into a job so it
+   never becomes an orphan process, child processes are cleaned up
+   too, and CPU/RAM limits can be enforced. Process identity uses
+   PID + process creation time so a reused PID is never killed by
+   mistake.
+3. **Intent journal.** Before an important action, Tenax records the
+   intent, generation, and action stage. A crash mid
+   Start/Pause/Exit/update/repair is reconciled on revival: finish
+   the safe stage or roll back to the last valid state.
+4. **A/B state + checksum + fsync.** Config/state alternate between
+   two slots with a generation number and checksum, written
+   atomically and fsynced at the commit point. A corrupt slot is
+   rejected; the newest valid slot is used. Power loss while writing
+   does not corrupt both.
+5. **File + registry state mirror.** A desired-state and generation
+   summary is mirrored to the user registry as a backup if the file
+   is corrupt, the disk is full, or the folder is unwritable.
+   Reconciliation picks the newest valid generation; the mirror is
+   not a place for wallet, password, lock hash, or token.
+6. **Mutual watchdog + fencing.** Tenax and the guardian check each
+   other's heartbeat. Ownership leases and generation numbers stop a
+   late-waking old process from disturbing a new instance or running
+   two miners at once.
+7. **RegisterApplicationRestart.** Tenax registers Windows app
+   restart for crashes/Windows Update as an extra layer besides the
+   Scheduled Task and registry fallback. Desired `stopped`,
+   autostart off, and uninstall are still not fought.
+8. **Startup self-test + degraded mode.** At start, check config,
+   state, binary/engine hashes, folder permissions, disk space,
+   Scheduled Task, local API, pool DNS/TLS, and the old heartbeat.
+   Failure produces a safe/limited mode with a clear cause, not total
+   death or a restart loop.
+9. **Update/repair transactions.** Download, manifest/hash
+   verification, staging, install, heartbeat test, commit, and
+   rollback stages are recorded in the journal. Files locked by
+   antivirus/other processes are retried with backoff. Interruption
+   midway leaves no half-finished install.
+10. **XMRig isolation.** The engine runs with minimum rights, data
+    folder separate from the binary, user ACL only. A stricter
+    sandbox/restricted token is used only if Windows testing proves
+    huge pages, pool networking, and the local API still work.
+11. **Resource-pressure resilience.** Below-normal process priority,
+    threads ramped gradually after resume/start, and RAM/handle/GDI
+    leak monitoring. Resource pressure lowers load gradually before
+    the engine is forced to restart.
+12. **Local black box.** Ring buffer of recent events, rotating
+    health log, Windows Event Log for important events, and an
+    optional local minidump. `doctor` shows the last death cause,
+    restart count, recovery MTTR, and currently degraded components.
+    Secrets never enter shared logs/dumps.
+13. **Chaos tests + soak test.** Mandatory test matrix: kill
+    tray/supervisor/guardian/engine, hung process, corrupt
+    config/state, full disk/read-only folder, system clock jumps,
+    network/pool outage, Explorer death, lock/unlock, RDP,
+    sleep/hibernate/resume, Windows Update restart, interrupted
+    update/repair, locked files, and a 72-hour soak test. Every
+    scenario proves desired state, single-instance, rollback, and no
+    orphan processes.
 
-Urutan implementasi yang direkomendasikan:
+Recommended implementation order:
 
-1. Job Object + identitas proses.
-2. Intent journal + state A/B/checksum/fsync.
+1. Job Object + process identity.
+2. Intent journal + A/B state/checksum/fsync.
 3. Startup self-test + degraded mode.
-4. Uji kekacauan untuk paket inti.
-5. Pisah supervisor/guardian + mutual watchdog/fencing.
-6. Transaksi update/repair + black box lengkap.
-
+4. Chaos tests for the core package.
+5. Split supervisor/guardian + mutual watchdog/fencing.
+6. Update/repair transactions + full black box.

@@ -1,25 +1,25 @@
-# cargo-deny: gerbang dependensi Tenax (advisory, lisensi, sumber).
-# Runtime nol dependensi; yang diperiksa build-dependency winres + transitifnya.
+# cargo-deny: dependency gate for Tenax (advisories, licenses, sources).
+# Zero runtime dependencies; this checks the winres build-dependency and its transitives.
 
 [advisories]
-# Advisory RustSec menggagalkan CI; unmaintained juga ditolak.
+# RustSec advisories fail CI; unmaintained crates are also rejected.
 unmaintained = "all"
 unsound = "all"
 yanked = "deny"
 
 [licenses]
-# Lisensi permisif saja; copyleft masuk harus keputusan sadar pemilik.
+# Permissive licenses only; copyleft requires a deliberate owner decision.
 allow = ["MIT", "Apache-2.0"]
-# Tenax sendiri MIT; bukan lisensi dependensi.
+# Tenax itself is MIT; it is not a dependency license.
 private = { ignore = true }
 confidence-threshold = 0.8
 
 [bans]
-# Versi wildcard dan crate duplikat versi ditolak.
+# Wildcard versions and duplicate crate versions are rejected.
 wildcards = "deny"
 multiple-versions = "deny"
 
 [sources]
-# Hanya crates.io; git/registry asing ditolak.
+# crates.io only; foreign git/registries are rejected.
 unknown-registry = "deny"
 unknown-git = "deny"

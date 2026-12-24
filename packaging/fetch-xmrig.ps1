@@ -1,51 +1,51 @@
-# Kontrak: pin kosong/mismatch = throw (gagal tertutup). Hanya
-# xmrig.exe + lisensi + SOURCE yang keluar; WinRing0 dibuang.
+# Contract: empty pin/mismatch = throw (fail closed). Only
+# xmrig.exe + license + SOURCE leave; WinRing0 is discarded.
 # Fetch pinned official XMRig, verify SHA-256, keep xmrig.exe + license only.
 # Excludes WinRing0x64.sys (no MSR mod) and bundled config.
-# OutDir wajib: tujuan xmrig.exe + lisensi + SOURCE hasil verifikasi.
+# OutDir is required: destination for verified xmrig.exe + license + SOURCE.
 param([Parameter(Mandatory)][string]$OutDir)
-# Error apa pun menghentikan fetch: paket setengah jadi tak boleh lolos.
+# Any error stops the fetch: a half-built package must not pass.
 $ErrorActionPreference = 'Stop'
-# Baca pin versi/asset/sha256 dari xmrig.pin di folder skrip ini.
+# Read the version/asset/sha256 pin from xmrig.pin in this script's folder.
 $pin = @{}
-# Parse baris kunci=nilai; baris lain diabaikan regex.
+# Parse key=value lines; the regex ignores other lines.
 Get-Content "$PSScriptRoot/xmrig.pin" | ForEach-Object {
   if ($_ -match '^(\w+)=(.*)$') { $pin[$Matches[1]] = $Matches[2].Trim() }
 }
-# Pin kosong = gagal tertutup sebelum unduh apa pun.
+# Empty pin = fail closed before downloading anything.
 if (-not $pin.sha256) { throw 'xmrig.pin sha256 empty: pin official SHA256SUMS value first' }
-# URL rilis resmi XMRig sesuai versi + asset yang di-pin.
+# Official XMRig release URL for the pinned version + asset.
 $url = "https://github.com/xmrig/xmrig/releases/download/v$($pin.version)/$($pin.asset)"
-# Zip diunduh ke folder temp runner, bukan ke folder paket.
+# The zip downloads to the runner temp folder, not the package folder.
 $zip = Join-Path $env:RUNNER_TEMP $pin.asset
-# Unduh asset resmi persis seperti yang di-pin.
+# Download the official asset exactly as pinned.
 Invoke-WebRequest $url -OutFile $zip
-# Hash aktual zip untuk dibandingkan dengan pin.
+# Actual zip hash, to compare against the pin.
 $actual = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-# Mismatch = throw: binary tak terverifikasi tak pernah dipaketkan.
+# Mismatch = throw: an unverified binary is never packaged.
 if ($actual -ne $pin.sha256.ToLower()) { throw "XMRig SHA-256 mismatch: $actual" }
-# Ekstrak ke temp terpisah agar isi lain arsip tak ikut keluar.
+# Extract to a separate temp folder so other archive contents stay out.
 $tmp = Join-Path $env:RUNNER_TEMP 'xmrig-extract'
-# Ekstrak arsip terverifikasi; -Force menimpa sisa run sebelumnya.
+# Extract the verified archive; -Force overwrites leftovers from prior runs.
 Expand-Archive $zip $tmp -Force
-# Cari xmrig.exe di dalam arsip, apa pun struktur foldernya.
+# Find xmrig.exe inside the archive, whatever its folder structure.
 $exe = Get-ChildItem $tmp -Recurse -Filter xmrig.exe | Select-Object -First 1
-# Arsip tanpa exe = asset salah: gagal, bukan paket kosong.
+# Archive without the exe = wrong asset: fail, not an empty package.
 if (-not $exe) { throw 'xmrig.exe not in official archive' }
-# Siapkan OutDir; -Force agar run ulang tak error.
+# Prepare OutDir; -Force so reruns do not error.
 New-Item -ItemType Directory -Force $OutDir | Out-Null
-# Hanya exe yang keluar: WinRing0 + config bawaan tertinggal di temp.
+# Only the exe leaves: WinRing0 + bundled config stay in temp.
 Copy-Item $exe.FullName "$OutDir/xmrig.exe"
 # GPL-3.0 license + source pointer ship with the binary.
-# Lisensi GPL-3.0 dicari di arsip untuk ikut dipaketkan.
+# Look up the GPL-3.0 license in the archive to package it along.
 $lic = Get-ChildItem $tmp -Recurse -Include LICENSE,LICENSE.txt | Select-Object -First 1
-# Lisensi disalin bila ada; ketiadaannya tak menggagalkan fetch.
+# Copy the license if present; its absence does not fail the fetch.
 if ($lic) { Copy-Item $lic.FullName "$OutDir/LICENSE-xmrig.txt" }
-# SOURCE-xmrig.txt: asal, lisensi, dan pengecualian WinRing0 dicatat.
+# SOURCE-xmrig.txt: records origin, license, and the WinRing0 exclusion.
 @"
 XMRig $($pin.version), official build, unmodified.
 Source: https://github.com/xmrig/xmrig/releases/tag/v$($pin.version)
 License: GPL-3.0 (LICENSE-xmrig.txt). WinRing0/MSR driver intentionally excluded.
 "@ | Set-Content "$OutDir/SOURCE-xmrig.txt" -Encoding ascii
-# Log akhir versi + hash terverifikasi untuk jejak CI.
+# Final log of version + verified hash for the CI trail.
 Write-Host "XMRig $($pin.version) verified $actual"

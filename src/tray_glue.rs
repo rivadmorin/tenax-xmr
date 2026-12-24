@@ -1,10 +1,10 @@
-//! Glue tray <-> runner/platform: satu-satunya tray Tenax.
-//! Tanggung jawab: App (state runtime), timer tick hemat, menu klik
-//! kanan, tooltip, terjemahkan klik/sinyal jadi Event ke Supervisor.
-//! Bukan: policy restart (runner), jendela wizard (window), sinyal OS
-//! mentah (platform). Spawn/kill hanya dari Action hasil decide.
-//! Dependensi: config, engine, lock, platform, runner, window, winutil.
-//! Titik ekstensi: item menu baru = ID + handler Event + menu_state test.
+//! Tray glue <-> runner/platform: the only Tenax tray.
+//! Responsibilities: App (runtime state), frugal tick timer, right-click
+//! menu, tooltip, translating clicks/signals into Events for the Supervisor.
+//! Not: restart policy (runner), wizard window (window), raw OS
+//! signals (platform). Spawn/kill only from Actions returned by decide.
+//! Dependencies: config, engine, lock, platform, runner, window, winutil.
+//! Extension point: new menu item = ID + Event handler + menu_state test.
 
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -16,30 +16,30 @@ use crate::runner::{self, Action, EngineStatus, Event, State, Supervisor};
 use crate::state::Desired;
 
 const API_PORT: u16 = 18080;
-/// Timer supervisor 5 dtk cukup: idle/baterai/backoff tidak butuh 2 dtk,
-/// XMRig sendiri pause-on-active/battery untuk jeda halus.
+/// A 5s supervisor timer is enough: idle/battery/backoff do not need 2s,
+/// XMRig itself does pause-on-active/battery for fine-grained pauses.
 const TICK_MS: u32 = 5000;
 
-/// Fetch status tiap 2 tick (10 dtk) dan hanya saat Running: label
-/// hashrate tidak butuh TCP+HTTP tiap tick. Murni, ter-test.
+/// Fetch status every 2 ticks (10s) and only while Running: the
+/// hashrate label does not need TCP+HTTP every tick. Pure, tested.
 fn status_due(tick: u64, state: State) -> bool {
     state == State::Running && tick.is_multiple_of(2)
 }
 
-/// Failed boleh coba lagi sesudah cooldown panjang. Murni, ter-test.
+/// Failed may retry after a long cooldown. Pure, tested.
 fn failed_retry_due(want: bool, failed_secs: Option<u64>) -> bool {
-    // 30 menit: cukup lama untuk gangguan pool/OS pulih, tidak loop rapat.
+    // 30 minutes: long enough for pool/OS trouble to recover, no tight loop.
     want && failed_secs.is_some_and(|secs| secs >= 1800)
 }
 
-/// Watchdog hanya sesudah tenggang inisialisasi engine. Murni, ter-test.
+/// Watchdog only after the engine initialization grace period. Pure, tested.
 fn watchdog_due(started_secs: Option<u64>) -> bool {
-    // RandomX laptop lambat bisa >5 menit; beri 10 menit sebelum menilai.
+    // RandomX on a slow laptop can take >5 minutes; allow 10 before judging.
     started_secs.is_some_and(|secs| secs >= 600)
 }
 
-/// Manual Start/Resume mengabaikan ambang idle, tidak mengabaikan
-/// pause baterai atau pause manual. Murni, ter-test.
+/// Manual Start/Resume ignores the idle threshold, does not ignore
+/// battery pause or manual pause. Pure, tested.
 fn want_mine(
     config: &Config,
     user_paused: bool,
@@ -47,15 +47,15 @@ fn want_mine(
     idle_secs: u64,
     on_battery: bool,
 ) -> bool {
-    // Pause manual menang atas segalanya, termasuk Start manual.
+    // Manual pause wins over everything, including manual Start.
     if user_paused {
         return false;
     }
-    // Manual: abaikan idle, baterai tetap dihormati bila config minta.
+    // Manual: ignore idle, battery still respected if config asks.
     if manual {
         return !(config.pause_on_battery && on_battery);
     }
-    // Non-manual: policy idle/baterai sepenuhnya milik runner.
+    // Non-manual: idle/battery policy belongs entirely to the runner.
     runner::should_mine(config, false, idle_secs, on_battery)
 }
 
@@ -64,12 +64,12 @@ struct App {
     config: Config,
     sup: Supervisor,
     child: Option<Child>,
-    // Hidup selama tray hidup: drop job membunuh engine yatim.
+    // Lives as long as the tray lives: dropping the job kills an orphaned engine.
     _job: JobObject,
     _lock: runner::SingleInstance,
     token: String,
     status: Option<EngineStatus>,
-    // Keinginan user persisten; dipulihkan dari tenax.state.
+    // Persistent user desire; restored from tenax.state.
     desired: Desired,
     user_paused: bool,
     manual: bool,
@@ -83,31 +83,31 @@ struct App {
 }
 
 impl App {
-    /// Buat instance; error string siap tampil, tanpa panik.
+    /// Create an instance; error string is display-ready, no panics.
     pub fn new(base: &Path) -> Result<Self, String> {
-        // Lock dulu: instance kedua gagal sebelum menyentuh config/engine.
+        // Lock first: a second instance fails before touching config/engine.
         let lock = runner::SingleInstance::acquire(&base.join("tenax.lock"))?;
-        // Config rusak dipulihkan dari backup checksum bila tersedia.
+        // A corrupt config is restored from the checksum backup if available.
         let _ = crate::health::restore_if_corrupt(&base.join("config.toml"), |bytes| {
             std::str::from_utf8(bytes)
                 .map(|text| Config::parse(text).is_ok())
                 .unwrap_or(false)
         });
         let text = std::fs::read_to_string(base.join("config.toml"))
-            .map_err(|e| format!("config.toml tidak terbaca: {e}"))?;
+            .map_err(|e| format!("config.toml could not be read: {e}"))?;
         let config = Config::parse(&text).map_err(|e| e.to_string())?;
-        // Validasi pool + fingerprint sebelum runtime.json ditulis.
+        // Validate pools + fingerprint before runtime.json is written.
         runner::validate_pools(&config)?;
         runner::validate_fingerprint(&config.tls_fingerprint)?;
-        // Token acak per jalan: API lokal engine tak bisa ditebak proses lain.
+        // Random token per run: other processes cannot guess the engine's local API.
         let token = runner::random_token()?;
         runner::write_runtime_config(
             &base.join("engine/runtime.json"),
             &crate::engine::xmrig_config_json(&config, API_PORT, &token),
         )?;
-        // Desired terakhir menentukan mining sendiri atau tetap jeda.
+        // The last Desired decides whether mining starts on its own or stays paused.
         let desired = crate::state::load(base);
-        // Backup terakhir valid untuk pemulihan crash/file rusak.
+        // Last valid backup for crash/corrupt-file recovery.
         let _ = crate::health::backup_file(&base.join("config.toml"));
         let _ = crate::health::backup_file(&base.join("tenax.state"));
         crate::health::append_log(base, "tray start");
@@ -121,7 +121,7 @@ impl App {
             token,
             status: None,
             desired,
-            // Paused/Stopped menahan tick sampai Start/Resume manual.
+            // Paused/Stopped hold the tick until a manual Start/Resume.
             user_paused: desired.user_paused(),
             manual: false,
             started_at: None,
@@ -134,27 +134,27 @@ impl App {
         })
     }
 
-    /// MenuState terkini untuk digambar tray.
+    /// Latest MenuState for the tray to draw.
     pub fn menu(&self) -> MenuState {
         platform::menu_state(self.sup.state, self.status.as_ref())
     }
 
-    /// Label tooltip hanya bila berubah: NIM_MODIFY ke Explorer tiap
-    /// tick untuk teks yang sama adalah IO sia-sia.
+    /// Tooltip label only when changed: NIM_MODIFY to Explorer every
+    /// tick for the same text is wasted IO.
     pub fn tip_if_changed(&mut self) -> Option<String> {
-        // Label dasar dari state, lalu pool dan error ditempel bila ada.
+        // Base label from state, then pool and error appended if present.
         let mut label = self.menu().status_label.into_owned();
-        // Pool aktif membantu user memastikan engine nyambung ke mana.
+        // The active pool helps the user confirm where the engine is connected.
         if let Some(pool) = self.status.as_ref().and_then(|s| s.pool.as_deref()) {
             label.push_str(" — ");
             label.push_str(pool);
         }
-        // Error terakhir ikut tampil agar kegagalan tak senyap.
+        // The last error is shown too so failures are not silent.
         if let Some(error) = &self.last_error {
             label.push_str(" — ");
             label.push_str(error);
         }
-        // Dedup: None berarti pemanggil tak perlu NIM_MODIFY.
+        // Dedup: None means the caller does not need NIM_MODIFY.
         if label == self.last_tip {
             None
         } else {
@@ -163,7 +163,7 @@ impl App {
         }
     }
 
-    // Simpan desired; gagal tulis dicatat, aksi user tetap jalan.
+    // Save desired; a write failure is recorded, the user action still proceeds.
     fn set_desired(&mut self, desired: Desired) {
         self.desired = desired;
         if let Err(e) = crate::state::save(&self.base, desired) {
@@ -171,7 +171,7 @@ impl App {
         }
     }
 
-    /// Perintah user Start -> Event ke supervisor.
+    /// User Start command -> Event to the supervisor.
     pub fn on_start(&mut self) {
         crate::health::append_log(&self.base, "start");
         self.set_desired(Desired::Running);
@@ -180,7 +180,7 @@ impl App {
         self.handle(Event::Start);
     }
 
-    /// Perintah user Pause; tidak resume sendiri.
+    /// User Pause command; does not resume on its own.
     pub fn on_pause(&mut self) {
         crate::health::append_log(&self.base, "pause");
         self.set_desired(Desired::Paused);
@@ -189,7 +189,7 @@ impl App {
         self.handle(Event::Pause);
     }
 
-    /// Perintah user Resume -> Event ke supervisor.
+    /// User Resume command -> Event to the supervisor.
     pub fn on_resume(&mut self) {
         self.set_desired(Desired::Running);
         self.user_paused = false;
@@ -197,15 +197,15 @@ impl App {
         self.handle(Event::Resume);
     }
 
-    // Satu pintu Event: decide (policy) terpisah dari apply (efek).
+    // Single Event entry point: decide (policy) separate from apply (effects).
     fn handle(&mut self, event: Event) {
         let action = self.sup.decide(event);
-        // Efek gagal = Failed + error disimpan untuk tooltip/menu.
+        // Failed effect = Failed + error stored for tooltip/menu.
         if let Err(e) = self.apply(action) {
             self.sup.state = State::Failed;
             self.last_error = Some(e);
         }
-        // Catat awal Failed sekali untuk half-open; state lain membersihkan.
+        // Record the start of Failed once for half-open; other states clear it.
         if self.sup.state == State::Failed {
             self.failed_since.get_or_insert_with(Instant::now);
         } else {
@@ -215,11 +215,11 @@ impl App {
 
     fn apply(&mut self, action: Action) -> Result<(), String> {
         match action {
-            // Supervisor bilang tak ada yang berubah.
+            // Supervisor says nothing changes.
             Action::None => Ok(()),
-            // Catat deadline saja; tick yang memicu BackoffDone nanti.
+            // Only record the deadline; the tick triggers BackoffDone later.
             Action::RestartAfter(delay) => {
-                // Watchdog restart: engine macet dibunuh dulu.
+                // Watchdog restart: the stuck engine is killed first.
                 if let Some(mut child) = self.child.take() {
                     runner::stop_engine(&mut child, Duration::from_secs(5))?;
                 }
@@ -227,7 +227,7 @@ impl App {
                 self.backoff_until = Some(Instant::now() + delay);
                 Ok(())
             }
-            // take() agar child tak di-stop dua kali; status basi dibuang.
+            // take() so the child is not stopped twice; stale status is discarded.
             Action::Kill => {
                 self.backoff_until = None;
                 if let Some(mut child) = self.child.take() {
@@ -236,7 +236,7 @@ impl App {
                 self.status = None;
                 Ok(())
             }
-            // Spawn lalu wajib masuk job object sebelum dianggap jalan.
+            // Spawn, then it must enter the job object before it counts as running.
             Action::Spawn => {
                 let mut child = runner::spawn_engine(
                     &self.base.join("engine/xmrig.exe"),
@@ -244,11 +244,11 @@ impl App {
                     &self.base.join("logs/xmrig.log"),
                 )?;
                 if let Err(e) = self._job.assign(&child) {
-                    // Tanpa job, engine bisa yatim: jangan jalan.
+                    // Without the job, the engine could be orphaned: do not run.
                     let _ = runner::stop_engine(&mut child, Duration::from_secs(5));
                     return Err(e);
                 }
-                // started_at jadi dasar ran_secs saat engine keluar sendiri.
+                // started_at is the basis for ran_secs when the engine exits on its own.
                 self.child = Some(child);
                 self.started_at = Some(Instant::now());
                 self.backoff_until = None;
@@ -257,69 +257,69 @@ impl App {
         }
     }
 
-    /// Dipanggil timer tray tiap ~5 detik.
+    /// Called by the tray timer every ~5 seconds.
     pub fn tick(&mut self) {
-        // wrapping: tick jalan selamanya, overflow tak boleh panik.
+        // wrapping: ticks run forever, overflow must not panic.
         self.ticks = self.ticks.wrapping_add(1);
-        // Engine keluar sendiri?
+        // Did the engine exit on its own?
         if let Some(child) = &mut self.child {
-            // Poll non-blocking: thread UI tak boleh menunggu engine.
+            // Non-blocking poll: the UI thread must not wait on the engine.
             match child.try_wait() {
-                // Keluar sendiri: laporkan lama jalan ke policy restart.
+                // Exited on its own: report how long it ran to the restart policy.
                 Ok(Some(_)) => {
                     self.child = None;
                     self.status = None;
                     let ran = self.started_at.map(|t| t.elapsed().as_secs()).unwrap_or(0);
                     self.handle(Event::Exited { ran_secs: ran });
                 }
-                // Masih jalan: tak ada yang perlu dilakukan.
+                // Still running: nothing to do.
                 Ok(None) => {}
-                // Gagal poll dicatat, bukan dianggap engine mati.
+                // A failed poll is recorded, not treated as a dead engine.
                 Err(e) => self.last_error = Some(e.to_string()),
             }
         }
-        // Backoff habis: serahkan keputusan spawn lagi ke supervisor.
+        // Backoff expired: hand the respawn decision back to the supervisor.
         if self.sup.state == State::Backoff
             && self.backoff_until.is_some_and(|t| Instant::now() >= t)
         {
             self.handle(Event::BackoffDone);
         }
 
-        // Sampel idle/baterai tiap tick; gagal baca idle = anggap aktif.
+        // Sample idle/battery every tick; failed idle read = assume active.
         let idle = platform::idle_seconds().unwrap_or(0);
         let battery = platform::power_status().on_battery();
         let want = want_mine(&self.config, self.user_paused, self.manual, idle, battery);
-        // Circuit breaker half-open: Failed tidak permanen bila user
-        // masih ingin mining dan cooldown panjang sudah lewat.
+        // Circuit breaker half-open: Failed is not permanent if the user
+        // still wants to mine and the long cooldown has elapsed.
         if self.sup.state == State::Failed
             && failed_retry_due(want, self.failed_since.map(|t| t.elapsed().as_secs()))
         {
             crate::health::append_log(&self.base, "failed half-open retry");
             self.handle(Event::Start);
         }
-        // Rekonsiliasi keinginan vs state; transisi lain bukan urusan tick.
+        // Reconcile desire vs state; other transitions are not the tick's concern.
         match (want, self.sup.state) {
-            // Ingin mining tapi berhenti: mulai.
+            // Wants to mine but stopped: start.
             (true, State::Stopped) => self.handle(Event::Start),
-            // Jeda otomatis boleh resume sendiri; pause manual tidak.
+            // An automatic pause may resume on its own; a manual pause may not.
             (true, State::Paused) if !self.user_paused => self.handle(Event::Resume),
-            // Tak ingin mining tapi jalan: jeda otomatis.
+            // Does not want to mine but running: automatic pause.
             (false, State::Running) => {
-                // Jeda otomatis (idle/baterai), bukan pause manual:
-                // user_paused tetap false supaya resume otomatis jalan.
+                // Automatic pause (idle/battery), not a manual pause:
+                // user_paused stays false so automatic resume works.
                 self.manual = false;
                 self.handle(Event::Pause);
             }
-            // Kombinasi lain (mis. Backoff/Failed) dibiarkan ke policy.
+            // Other combinations (e.g. Backoff/Failed) are left to policy.
             _ => {}
         }
 
         if status_due(self.ticks, self.sup.state) {
-            // shortcut: fetch sinkron timeout 3 dtk di thread UI tiap
-            // 10 dtk; localhost normalnya ms, upgrade thread bila freeze.
-            // Gagal fetch = None: label lama tak dipertahankan basi.
+            // shortcut: synchronous fetch with a 3s timeout on the UI thread every
+            // 10s; localhost is normally ms, upgrade to a thread if it freezes.
+            // Failed fetch = None: the old label is not kept stale.
             self.status = runner::fetch_status(API_PORT, &self.token).ok();
-            // Watchdog: API/hashrate macet 5 menit saat seharusnya mining.
+            // Watchdog: API/hashrate stuck for 5 minutes while it should be mining.
             let hashrate = self.status.as_ref().and_then(|s| s.hashrate_hs);
             let started_secs = self.started_at.map(|t| t.elapsed().as_secs());
             if watchdog_due(started_secs) && self.watchdog.observe(want, hashrate) {
@@ -327,7 +327,7 @@ impl App {
                 self.handle(Event::WatchdogRestart);
             }
         }
-        // Heartbeat tiap 12 tick = 60 detik untuk guardian/doctor.
+        // Heartbeat every 12 ticks = 60 seconds for guardian/doctor.
         if self.ticks.is_multiple_of(12) {
             crate::health::write_heartbeat(
                 &self.base,
@@ -339,32 +339,32 @@ impl App {
         }
     }
 
-    /// Baris jendela status dari data yang sudah ada; tanpa polling baru.
+    /// Status window lines from data already at hand; no new polling.
     pub fn status_lines(&self) -> Vec<String> {
-        // Label profil/mode bahasa user, bukan nama config mentah.
+        // Profile/mode labels in user language, not raw config names.
         let profile = match self.config.profile {
-            crate::config::Profile::Eco => "Hemat",
-            crate::config::Profile::Balanced => "Seimbang",
-            crate::config::Profile::Max => "Maksimal",
+            crate::config::Profile::Eco => "Eco",
+            crate::config::Profile::Balanced => "Balanced",
+            crate::config::Profile::Max => "Maximum",
         };
         let mode = match self.config.mode {
-            crate::config::Mode::Always => "Selalu",
-            crate::config::Mode::Idle => "Saat idle",
+            crate::config::Mode::Always => "Always",
+            crate::config::Mode::Idle => "When idle",
         };
-        // Pool dari API bila terbaca, else pool config yang dituju.
+        // Pool from the API if readable, else the config pool it targets.
         let pool = self
             .status
             .as_ref()
             .and_then(|s| s.pool.clone())
             .unwrap_or_else(|| self.config.pool.clone());
-        // Susun baris tetap urutannya agar refresh tak melompat.
+        // Keep the line order fixed so refreshes do not jump around.
         let mut lines = vec![
             self.menu().status_label.into_owned(),
             format!(
                 "Hashrate: {}",
                 crate::window::format_hashrate(self.status.as_ref().and_then(|s| s.hashrate_hs))
             ),
-            format!("Profil: {profile}"),
+            format!("Profile: {profile}"),
             format!("Mode: {mode}"),
             format!("Pool: {pool}"),
             format!(
@@ -372,38 +372,38 @@ impl App {
                 crate::window::format_uptime(self.status.as_ref().and_then(|s| s.uptime_secs))
             ),
         ];
-        // Error terakhir tampil bila ada, sama seperti tooltip.
+        // The last error is shown if present, same as the tooltip.
         if let Some(error) = &self.last_error {
             lines.push(format!("Error: {error}"));
         }
         lines
     }
 
-    /// Exit sengaja (lewat kunci): desired Stopped, reboot tak
-    /// menghidupkan mining sampai Start manual berikutnya.
+    /// Deliberate Exit (through the lock): desired Stopped, a reboot does not
+    /// revive mining until the next manual Start.
     pub fn exit(&mut self) {
-        crate::health::append_log(&self.base, "exit sah");
+        crate::health::append_log(&self.base, "authorized exit");
         self.set_desired(Desired::Stopped);
         self.handle(Event::Stop);
     }
 
-    /// Shutdown/restart Windows: engine stop bersih, desired tak
-    /// diubah, jadi login berikutnya mining lanjut seperti semula.
+    /// Windows shutdown/restart: engine stops cleanly, desired is not
+    /// changed, so at the next login mining continues as before.
     pub fn on_session_end(&mut self) {
-        // Tulis ulang desired yang sama: file pasti sinkron terakhir.
+        // Rewrite the same desired: the file is guaranteed in sync last.
         self.set_desired(self.desired);
         self.handle(Event::Stop);
     }
 
-    /// Bangun dari sleep/hibernate: status lama basi, tick sekarang
-    /// juga (engine mati saat sleep terdeteksi + restart policy).
+    /// Wake from sleep/hibernate: old status is stale, tick right
+    /// now too (an engine that died during sleep is detected + restart policy).
     pub fn on_power_resume(&mut self) {
         self.status = None;
         self.tick();
     }
 
-    /// Toggle autostart dari menu; pemanggil wajib kunci saat off.
-    /// Sukses: config ikut disimpan agar self-heal tak melawan user.
+    /// Toggle autostart from the menu; the caller must unlock when turning off.
+    /// On success: config is saved too so self-heal does not fight the user.
     pub fn toggle_autostart(&mut self) -> Result<bool, String> {
         let enable = !self.config.autostart;
         crate::release::set_autostart(enable)?;
@@ -414,8 +414,8 @@ impl App {
         Ok(enable)
     }
 
-    /// Autostart config nyala tapi task/registry hilang (dihapus
-    /// manual): pasang lagi. Dipanggil sekali saat tray mulai.
+    /// Autostart config is on but the task/registry entry is gone (deleted
+    /// manually): install it again. Called once when the tray starts.
     pub fn heal_autostart(&mut self) {
         if self.config.autostart {
             if let Err(e) = crate::release::set_autostart(true) {
@@ -432,7 +432,7 @@ pub fn run() -> Result<(), String> {
 
 #[cfg(not(windows))]
 pub fn run() -> Result<(), String> {
-    Err("tray Tenax hanya tersedia di Windows".to_owned())
+    Err("the Tenax tray is only available on Windows".to_owned())
 }
 
 #[cfg(windows)]
@@ -450,7 +450,7 @@ mod windows {
     type Hmenu = *mut c_void;
     type WndProc = unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize;
 
-    // Pesan jendela/callback tray (WM_TRAYICON = WM_APP+1).
+    // Window/tray callback messages (WM_TRAYICON = WM_APP+1).
     const WM_DESTROY: u32 = 0x0002;
     const WM_TIMER: u32 = 0x0113;
     const WM_COMMAND: u32 = 0x0111;
@@ -459,29 +459,29 @@ mod windows {
     const WM_LBUTTONUP: u32 = 0x0202;
     const WM_RBUTTONUP: u32 = 0x0205;
     const WM_CONTEXTMENU: u32 = 0x007b;
-    // Sesi Windows berakhir (shutdown/restart/logoff).
+    // Windows session ending (shutdown/restart/logoff).
     const WM_QUERYENDSESSION: u32 = 0x0011;
     const WM_ENDSESSION: u32 = 0x0016;
-    // Perubahan daya: sleep/hibernate dan bangun darinya.
+    // Power changes: sleep/hibernate and waking from them.
     const WM_POWERBROADCAST: u32 = 0x0218;
     const PBT_APMRESUMESUSPEND: usize = 0x0007;
     const PBT_APMRESUMEAUTOMATIC: usize = 0x0012;
-    // Operasi + flag Shell_NotifyIconW.
+    // Shell_NotifyIconW operations + flags.
     const NIM_ADD: u32 = 0x0000;
     const NIM_MODIFY: u32 = 0x0001;
     const NIM_DELETE: u32 = 0x0002;
     const NIF_MESSAGE: u32 = 0x0001;
     const NIF_ICON: u32 = 0x0002;
     const NIF_TIP: u32 = 0x0004;
-    // Flag item menu popup.
+    // Popup menu item flags.
     const MF_STRING: u32 = 0x0000;
     const MF_GRAYED: u32 = 0x0001;
     const MF_SEPARATOR: u32 = 0x0800;
     const MF_CHECKED: u32 = 0x0008;
-    // TrackPopupMenu mengembalikan ID terpilih, bukan WM_COMMAND.
+    // TrackPopupMenu returns the chosen ID, not WM_COMMAND.
     const TPM_RETURNCMD: u32 = 0x0100;
     const TPM_RIGHTBUTTON: u32 = 0x0002;
-    // ID perintah menu; status hanya label, tak bisa diklik.
+    // Menu command IDs; status is only a label, not clickable.
     const ID_STATUS: usize = 1001;
     const ID_STATUS_OPEN: usize = 1011;
     const ID_EXIT: usize = 1002;
@@ -491,17 +491,17 @@ mod windows {
     const ID_AUTOSTART: usize = 1006;
     const TIMER_ID: usize = 1;
 
-    // wnd_proc tak bawa konteks: App disimpan thread-local thread UI.
+    // wnd_proc carries no context: App is stored thread-local on the UI thread.
     thread_local! {
         static APP: RefCell<Option<App>> = const { RefCell::new(None) };
-        // ID pesan TaskbarCreated (Explorer restart) + ikon tray.
+        // TaskbarCreated message ID (Explorer restart) + tray icon.
         static TASKBAR_CREATED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
         static TRAY_ICON: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
 
-    // SAFETY invariant: struct repr(C) persis layout Win32; string
-    // wide() harus hidup selama pointer dipakai call FFI.
-    // Kelas jendela tersembunyi penerima pesan tray.
+    // SAFETY invariant: repr(C) structs match the Win32 layout exactly; wide()
+    // strings must live as long as the pointer is used by the FFI call.
+    // Hidden window class receiving tray messages.
     #[repr(C)]
     struct WndClassW {
         style: u32,
@@ -515,14 +515,14 @@ mod windows {
         lpsz_menu_name: *const u16,
         lpsz_class_name: *const u16,
     }
-    // Koordinat kursor untuk posisi menu popup.
+    // Cursor coordinates for popup menu positioning.
     #[repr(C)]
     #[derive(Clone, Copy)]
     struct Point {
         x: i32,
         y: i32,
     }
-    // Pesan dari antrean message loop.
+    // Message from the message loop queue.
     #[repr(C)]
     struct Msg {
         hwnd: Hwnd,
@@ -533,7 +533,7 @@ mod windows {
         pt: Point,
         l_private: u32,
     }
-    // GUID ikon tray; nol = identifikasi lewat hwnd+uid saja.
+    // Tray icon GUID; zero = identify via hwnd+uid only.
     #[repr(C)]
     #[derive(Clone, Copy)]
     struct Guid {
@@ -542,7 +542,7 @@ mod windows {
         data3: u16,
         data4: [u8; 8],
     }
-    // Data ikon tray untuk Shell_NotifyIconW.
+    // Tray icon data for Shell_NotifyIconW.
     #[repr(C)]
     struct NotifyIconDataW {
         cb_size: u32,
@@ -562,8 +562,8 @@ mod windows {
         h_balloon_icon: Hicon,
     }
 
-    // SAFETY: semua FFI di bawah wajib pointer valid + string wide()
-    // hidup selama call; handle dari OS dicek null sebelum dipakai.
+    // SAFETY: all FFI below requires valid pointers + wide() strings
+    // alive during the call; OS handles are null-checked before use.
     #[link(name = "user32")]
     extern "system" {
         fn RegisterClassW(class: *const WndClassW) -> u16;
@@ -606,26 +606,26 @@ mod windows {
         fn SetTimer(hwnd: Hwnd, id: usize, ms: u32, proc_: *mut c_void) -> usize;
         fn KillTimer(hwnd: Hwnd, id: usize) -> i32;
     }
-    // shell32: ikon tray saja.
+    // shell32: tray icon only.
     #[link(name = "shell32")]
     extern "system" {
         fn Shell_NotifyIconW(message: u32, data: *mut NotifyIconDataW) -> i32;
     }
-    // kernel32: handle modul proses ini saja.
+    // kernel32: this process's module handle only.
     #[link(name = "kernel32")]
     extern "system" {
         fn GetModuleHandleW(name: *const u16) -> Hinstance;
     }
-    // user32: ID pesan broadcast TaskbarCreated dari Explorer.
+    // user32: TaskbarCreated broadcast message ID from Explorer.
     #[link(name = "user32")]
     extern "system" {
         fn RegisterWindowMessageW(name: *const u16) -> u32;
     }
 
-    // Rakit NOTIFYICONDATAW; field tak dipakai di-nol-kan.
+    // Assemble NOTIFYICONDATAW; unused fields are zeroed.
     fn notify_data(hwnd: Hwnd, icon: Hicon, tip_text: &str) -> NotifyIconDataW {
         let mut tip = [0u16; 128];
-        // Tip maks 127 unit + NUL penutup di slot terakhir.
+        // Tip max 127 units + closing NUL in the last slot.
         for (slot, ch) in tip.iter_mut().zip(tip_text.encode_utf16()).take(127) {
             *slot = ch;
         }
@@ -653,26 +653,26 @@ mod windows {
         }
     }
 
-    // Borrow singkat; None sebelum init / sesudah exit, bukan panik.
+    // Short borrow; None before init / after exit, not a panic.
     fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
         APP.with(|cell| cell.borrow_mut().as_mut().map(f))
     }
 
-    // Gerbang kunci untuk Pause/Exit: lock kosong = izinkan (config
-    // lama), terisi wajib password benar. Start/Resume bebas.
+    // Lock gate for Pause/Exit: empty lock = allow (old
+    // config), set lock requires the correct password. Start/Resume are free.
     fn unlocked() -> bool {
-        // Salin hash keluar borrow: dialog modal tak boleh pegang APP.
+        // Copy the hash out of the borrow: a modal dialog must not hold APP.
         let stored = with_app(|app| app.config.lock.clone()).unwrap_or_default();
         if stored.is_empty() {
             return true;
         }
-        // Batal/salah = tolak + pesan; benar = lanjut aksi.
-        match crate::window::prompt_password("Tenax terkunci") {
+        // Cancel/wrong = deny + message; correct = proceed with the action.
+        match crate::window::prompt_password("Tenax locked") {
             Some(password) if crate::lock::verify(&stored, &password) => true,
             _ => {
-                // SAFETY: wide() hidup selama MessageBoxW.
+                // SAFETY: wide() lives for the duration of MessageBoxW.
                 unsafe {
-                    let text = wide("Password salah. Aksi ditolak.");
+                    let text = wide("Incorrect password. Action denied.");
                     let caption = wide("Tenax");
                     MessageBoxW(null_mut(), text.as_ptr(), caption.as_ptr(), 0x10);
                 }
@@ -681,9 +681,9 @@ mod windows {
         }
     }
 
-    // SAFETY: hwnd jendela tray valid milik thread ini.
+    // SAFETY: hwnd is a valid tray window belonging to this thread.
     unsafe fn update_tip(hwnd: Hwnd) {
-        // Hanya bila label berubah; flag TIP saja agar ikon tak tertimpa.
+        // Only if the label changed; TIP flag only so the icon is not overwritten.
         if let Some(Some(label)) = with_app(|app| app.tip_if_changed()) {
             let mut data = notify_data(hwnd, null_mut(), &label);
             data.u_flags = NIF_TIP;
@@ -691,37 +691,37 @@ mod windows {
         }
     }
 
-    // Buka jendela status; refresh membaca App, tanpa polling baru
-    // (fetch API tetap ritme tick tray yang sudah ada).
+    // Open the status window; refresh reads App, with no new polling
+    // (API fetch keeps the existing tray tick rhythm).
     fn open_status() {
         crate::window::show_status(|| {
             with_app(|app| app.status_lines())
-                .unwrap_or_else(|| vec!["Tenax — belum siap".to_owned()])
+                .unwrap_or_else(|| vec!["Tenax — not ready yet".to_owned()])
         });
     }
 
-    // SAFETY: hwnd valid; menu dibuat + dihancurkan di fungsi ini.
+    // SAFETY: hwnd is valid; the menu is created + destroyed in this function.
     unsafe fn show_menu(hwnd: Hwnd) {
-        // Tanpa App (belum init/sudah exit) tak ada menu yang masuk akal.
+        // Without App (not yet init/already exited) no menu makes sense.
         let Some((menu_state, autostart)) = with_app(|app| (app.menu(), app.config.autostart))
         else {
             return;
         };
         let menu = CreatePopupMenu();
-        // Gagal buat menu: diam, tray tetap hidup.
+        // Menu creation failed: stay silent, the tray stays alive.
         if menu.is_null() {
             return;
         }
-        // wide() hidup selama AppendMenuW membaca pointer-nya.
+        // wide() lives while AppendMenuW reads its pointer.
         let item = |flags: u32, id: usize, label: &str| {
             let text = wide(label);
             AppendMenuW(menu, flags, id, text.as_ptr());
         };
-        // Status di atas: label keadaan + item buka jendela status.
+        // Status on top: state label + item to open the status window.
         item(MF_STRING | MF_GRAYED, ID_STATUS, &menu_state.status_label);
         item(MF_STRING, ID_STATUS_OPEN, "Status...");
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        // Aksi tak relevan di-gray, bukan disembunyikan: menu stabil.
+        // Irrelevant actions are grayed, not hidden: the menu stays stable.
         let flag = |enabled: bool| {
             if enabled {
                 MF_STRING
@@ -729,27 +729,27 @@ mod windows {
                 MF_STRING | MF_GRAYED
             }
         };
-        // Start/Pause/Resume mengikuti state supervisor terkini.
+        // Start/Pause/Resume follow the latest supervisor state.
         item(flag(menu_state.start_enabled), ID_START, "Start");
         item(flag(menu_state.pause_enabled), ID_PAUSE, "Pause");
         item(flag(menu_state.resume_enabled), ID_RESUME, "Resume");
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        // Autostart tercentang = persisten setelah login; mematikan
-        // lewat handler wajib kunci, menyalakan bebas.
+        // Autostart checked = persistent after login; turning it off
+        // via the handler requires the lock, turning it on is free.
         let autostart_flag = if autostart {
             MF_STRING | MF_CHECKED
         } else {
             MF_STRING
         };
-        item(autostart_flag, ID_AUTOSTART, "Autostart setelah login");
-        // Exit selalu aktif: user harus selalu bisa keluar.
+        item(autostart_flag, ID_AUTOSTART, "Autostart after login");
+        // Exit is always enabled: the user must always be able to quit.
         item(MF_STRING, ID_EXIT, "Exit");
 
-        // Menu muncul di kursor; foreground wajib agar klik luar menutup.
+        // Menu appears at the cursor; foreground is required so an outside click closes it.
         let mut point = Point { x: 0, y: 0 };
         GetCursorPos(&mut point);
         SetForegroundWindow(hwnd);
-        // Blocking sampai user memilih/menutup; hasil = ID perintah.
+        // Blocking until the user chooses/closes; result = command ID.
         let command = TrackPopupMenu(
             menu,
             TPM_RETURNCMD | TPM_RIGHTBUTTON,
@@ -759,16 +759,16 @@ mod windows {
             hwnd,
             null(),
         );
-        // Menu sekali pakai: hancurkan sebelum aksi dijalankan.
+        // Single-use menu: destroy it before running the action.
         DestroyMenu(menu);
-        // Terjemahkan ID menu jadi perintah App; 0 = menu dibatalkan.
+        // Translate the menu ID into an App command; 0 = menu cancelled.
         match command as usize {
-            // Status bebas kunci: hanya membaca, tak mengubah apa pun.
+            // Status is lock-free: it only reads, changes nothing.
             id if id == ID_STATUS_OPEN => open_status(),
             ID_START => {
                 with_app(|app| app.on_start());
             }
-            // Pause mematikan mining: wajib kunci bila terpasang.
+            // Pause stops mining: lock required if one is set.
             ID_PAUSE => {
                 if unlocked() {
                     with_app(|app| app.on_pause());
@@ -777,8 +777,8 @@ mod windows {
             ID_RESUME => {
                 with_app(|app| app.on_resume());
             }
-            // Matikan autostart = aksi persisten, wajib kunci;
-            // nyalakan bebas. Gagal tampil sebagai error tooltip.
+            // Turning autostart off = a persistent action, lock required;
+            // turning it on is free. Failure shows as a tooltip error.
             ID_AUTOSTART => {
                 let turning_off = with_app(|app| app.config.autostart).unwrap_or(false);
                 if !turning_off || unlocked() {
@@ -789,56 +789,56 @@ mod windows {
                     });
                 }
             }
-            // Exit wajib kunci; lolos baru DestroyWindow bersih-bersih.
+            // Exit requires the lock; only after passing does DestroyWindow clean up.
             ID_EXIT if unlocked() => {
                 DestroyWindow(hwnd);
             }
             _ => {}
         }
-        // Aksi bisa mengubah label: segarkan tooltip seketika.
+        // The action may change the label: refresh the tooltip immediately.
         update_tip(hwnd);
     }
 
-    // SAFETY: dipanggil OS di thread UI; hwnd/msg dari antrean valid.
+    // SAFETY: called by the OS on the UI thread; hwnd/msg from the queue are valid.
     unsafe extern "system" fn wnd_proc(hwnd: Hwnd, msg: u32, w: usize, l: isize) -> isize {
         match msg {
-            // Tick supervisor + tooltip; return 0 = pesan ditangani.
+            // Supervisor tick + tooltip; return 0 = message handled.
             WM_TIMER => {
                 with_app(|app| app.tick());
                 update_tip(hwnd);
                 0
             }
-            // Klik ikon tray: l berisi pesan mouse aslinya.
+            // Tray icon click: l holds the original mouse message.
             WM_TRAYICON => {
                 match l as u32 {
-                    // Klik kanan / tombol menu keyboard membuka menu.
+                    // Right click / keyboard menu key opens the menu.
                     WM_RBUTTONUP | WM_CONTEXTMENU => show_menu(hwnd),
-                    // Klik kiri (tunggal/ganda): jendela status.
+                    // Left click (single/double): status window.
                     WM_LBUTTONUP | WM_LBUTTONDBLCLK => open_status(),
                     _ => {}
                 }
                 0
             }
-            // Jalur Exit alternatif selain hasil TrackPopupMenu.
+            // Alternative Exit path besides the TrackPopupMenu result.
             WM_COMMAND if w == ID_EXIT => {
-                // Jalur alternatif sama-sama lewat gerbang kunci.
+                // The alternative path goes through the lock gate just the same.
                 if unlocked() {
                     DestroyWindow(hwnd);
                 }
                 0
             }
-            // Shutdown ditanya: jawab boleh, bersih-bersih di ENDSESSION.
+            // Shutdown is being asked about: answer yes, clean up at ENDSESSION.
             WM_QUERYENDSESSION => 1,
-            // Sesi benar-benar berakhir: stop bersih, desired tetap,
-            // login berikut mining lanjut. w=0 berarti batal shutdown.
+            // Session truly ending: stop cleanly, desired unchanged,
+            // next login mining continues. w=0 means the shutdown was cancelled.
             WM_ENDSESSION => {
                 if w != 0 {
                     with_app(|app| app.on_session_end());
                 }
                 0
             }
-            // Bangun dari sleep/hibernate: rekonsiliasi seketika,
-            // tak menunggu tick 5 detik berikutnya.
+            // Wake from sleep/hibernate: reconcile immediately,
+            // without waiting for the next 5-second tick.
             WM_POWERBROADCAST => {
                 if w == PBT_APMRESUMESUSPEND || w == PBT_APMRESUMEAUTOMATIC {
                     with_app(|app| app.on_power_resume());
@@ -846,7 +846,7 @@ mod windows {
                 }
                 1
             }
-            // Explorer restart: ikon tray hilang, pasang lagi.
+            // Explorer restarted: the tray icon is gone, install it again.
             msg if msg != 0 && msg == TASKBAR_CREATED.with(|c| c.get()) => {
                 let icon = TRAY_ICON.with(|c| c.get()) as Hicon;
                 let label = with_app(|app| {
@@ -859,7 +859,7 @@ mod windows {
                 Shell_NotifyIconW(NIM_ADD, &mut data);
                 0
             }
-            // Urutan keluar: timer mati, engine stop, ikon hapus, quit.
+            // Exit sequence: timer off, engine stop, icon removed, quit.
             WM_DESTROY => {
                 KillTimer(hwnd, TIMER_ID);
                 with_app(|app| app.exit());
@@ -869,23 +869,23 @@ mod windows {
                 PostQuitMessage(0);
                 0
             }
-            // Pesan lain: perilaku bawaan Windows.
+            // Other messages: default Windows behavior.
             _ => DefWindowProcW(hwnd, msg, w, l),
         }
     }
 
-    /// Jalankan tray sampai Exit; error string siap tampil.
+    /// Run the tray until Exit; error string is display-ready.
     pub fn run() -> Result<(), String> {
-        // Folder exe = folder config/engine; fallback folder kerja.
+        // Exe folder = config/engine folder; fallback is the working folder.
         let base: PathBuf = std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(|p| p.to_path_buf()))
             .unwrap_or_else(|| PathBuf::from("."));
-        // App dibuat sebelum jendela: gagal init tak tinggalkan ikon yatim.
+        // App is created before the window: a failed init leaves no orphan icon.
         let app = match App::new(&base) {
             Ok(app) => app,
             Err(e) => {
-                // Tray tanpa konsol: error harus terlihat, bukan eprintln.
+                // Tray has no console: the error must be visible, not eprintln.
                 unsafe {
                     let text = wide(&e);
                     let caption = wide("Tenax");
@@ -894,10 +894,10 @@ mod windows {
                 return Err(e);
             }
         };
-        // Simpan ke thread-local agar wnd_proc bisa mengaksesnya.
+        // Store it thread-local so wnd_proc can access it.
         APP.with(|cell| *cell.borrow_mut() = Some(app));
 
-        // SAFETY: handle dicek null; string wide() hidup selama call FFI.
+        // SAFETY: handles are null-checked; wide() strings live during the FFI call.
         unsafe {
             let instance = GetModuleHandleW(null());
             let class_name = wide("TenaxTrayWindow");
@@ -913,12 +913,12 @@ mod windows {
                 lpsz_menu_name: null(),
                 lpsz_class_name: class_name.as_ptr(),
             };
-            // Tanpa kelas terdaftar jendela tak bisa dibuat.
+            // Without a registered class the window cannot be created.
             if RegisterClassW(&class) == 0 {
-                return Err("gagal mendaftarkan jendela tray Windows".to_owned());
+                return Err("failed to register the Windows tray window".to_owned());
             }
             let title = wide("Tenax");
-            // Jendela tersembunyi (style/ukuran 0): hanya penerima pesan.
+            // Hidden window (style/size 0): only a message receiver.
             let hwnd = CreateWindowExW(
                 0,
                 class_name.as_ptr(),
@@ -933,29 +933,29 @@ mod windows {
                 instance,
                 null_mut(),
             );
-            // Gagal buat jendela: berhenti sebelum ikon/timer dipasang.
+            // Window creation failed: stop before installing icon/timer.
             if hwnd.is_null() {
-                return Err("gagal membuat jendela tray Windows".to_owned());
+                return Err("failed to create the Windows tray window".to_owned());
             }
-            // Self-heal autostart: config nyala, task hilang = pasang.
+            // Self-heal autostart: config on, task gone = install it.
             with_app(|app| app.heal_autostart());
-            // Dengarkan TaskbarCreated agar ikon pulih saat Explorer mati.
+            // Listen for TaskbarCreated so the icon recovers when Explorer dies.
             let taskbar_name = wide("TaskbarCreated");
             TASKBAR_CREATED.with(|c| c.set(RegisterWindowMessageW(taskbar_name.as_ptr())));
-            // 32512 = IDI_APPLICATION, ikon bawaan Windows.
+            // 32512 = IDI_APPLICATION, the default Windows icon.
             let icon = LoadIconW(null_mut(), 32512usize as *const u16);
             TRAY_ICON.with(|c| c.set(icon as usize));
-            // Tooltip awal dari state; fallback nama aplikasi.
+            // Initial tooltip from state; fallback is the app name.
             let label = with_app(|app| app.tip_if_changed())
                 .flatten()
                 .unwrap_or_else(|| "Tenax".to_owned());
             let mut data = notify_data(hwnd, icon, &label);
-            // Gagal tambah ikon: hancurkan jendela, jangan jalan buta.
+            // Adding the icon failed: destroy the window, do not run blind.
             if Shell_NotifyIconW(NIM_ADD, &mut data) == 0 {
                 DestroyWindow(hwnd);
-                return Err("gagal menambahkan ikon tray Windows".to_owned());
+                return Err("failed to add the Windows tray icon".to_owned());
             }
-            // Timer tick + tick perdana: tak menunggu 5 detik pertama.
+            // Tick timer + an initial tick: do not wait for the first 5 seconds.
             SetTimer(hwnd, TIMER_ID, super::TICK_MS, null_mut());
             with_app(|app| app.tick());
 
@@ -968,22 +968,22 @@ mod windows {
                 pt: Point { x: 0, y: 0 },
                 l_private: 0,
             };
-            // Message loop sampai PostQuitMessage dari WM_DESTROY.
+            // Message loop until PostQuitMessage from WM_DESTROY.
             loop {
                 let result = GetMessageW(&mut msg, null_mut(), 0, 0);
-                // -1 = error GetMessageW, bukan quit.
+                // -1 = GetMessageW error, not quit.
                 if result == -1 {
-                    return Err("message loop tray Windows gagal".to_owned());
+                    return Err("Windows tray message loop failed".to_owned());
                 }
-                // 0 = WM_QUIT: keluar loop dengan bersih.
+                // 0 = WM_QUIT: exit the loop cleanly.
                 if result == 0 {
                     break;
                 }
-                // Terjemahkan tombol lalu dispatch ke wnd_proc.
+                // Translate keys, then dispatch to wnd_proc.
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
-            // Lepas App (lock/job/engine) setelah loop selesai.
+            // Release App (lock/job/engine) after the loop finishes.
             APP.with(|cell| *cell.borrow_mut() = None);
             Ok(())
         }
@@ -995,7 +995,7 @@ mod tests {
     use super::*;
     use crate::config::Mode;
 
-    // Config uji minimal: wallet dummy lolos bentuk, sisanya default.
+    // Minimal test config: dummy wallet passes the shape check, the rest defaults.
     fn config() -> Config {
         Config {
             wallet: "4".repeat(95),
@@ -1004,7 +1004,7 @@ mod tests {
     }
 
     #[test]
-    // Manual abaikan idle; baterai + pause manual tetap menang.
+    // Manual ignores idle; battery + manual pause still win.
     fn manual_ignores_idle_not_battery_or_pause() {
         let cfg = config(); // Idle 300, pause_on_battery true
         assert!(want_mine(&cfg, false, true, 0, false));
@@ -1017,7 +1017,7 @@ mod tests {
     }
 
     #[test]
-    // Fetch status hanya tick genap dan hanya saat Running.
+    // Status fetch only on even ticks and only while Running.
     fn status_fetch_every_second_tick_running_only() {
         assert!(!status_due(1, State::Running));
         assert!(status_due(2, State::Running));
@@ -1027,7 +1027,7 @@ mod tests {
     }
 
     #[test]
-    // Failed half-open dan tenggang watchdog berbatas jelas.
+    // Failed half-open and the watchdog grace period have clear bounds.
     fn failed_and_watchdog_gates() {
         assert!(!failed_retry_due(true, Some(1799)));
         assert!(failed_retry_due(true, Some(1800)));

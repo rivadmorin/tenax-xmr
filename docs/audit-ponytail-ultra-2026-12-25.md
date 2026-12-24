@@ -1,154 +1,159 @@
-# Audit Ponytail Ultra Tenax — Jumat, 25 Desember 2026
+# Tenax Ponytail Ultra Audit — Friday, 25 December 2026
 
-Ruang lingkup: `DESIGN.md`, `docs/guardian-iroh.md`,
-`docs/package-c-plan.md`, kode `src/` (5.322 baris), CI/release,
-packaging, fuzz. Audit baca-saja; tidak ada kode diubah oleh audit ini.
-CI commit Paket A `e351d9f` masih berjalan saat audit dimulai, jadi
-temuan kode adalah temuan sumber, bukan klaim hasil CI terbaru.
+Scope: `DESIGN.md`, `docs/guardian-iroh.md`,
+`docs/package-c-plan.md`, `src/` code (5,322 lines), CI/release,
+packaging, fuzz. Read-only audit; this audit changed no code.
+Package A commit `e351d9f` CI was still running when the audit started,
+so code findings are source findings, not claims about the latest CI result.
 
-## Vonis
+## Verdict
 
-Inti Tenax benar dan ramping: Rust tipis, XMRig resmi, nol dependensi
-runtime, tray native, pool terkunci, desired state, Job Object.
-Yang tidak ponytail adalah urutan dan luasnya: desain sudah 982 baris
-di tiga dokumen dan Paket C/guardian/Iroh dibahas sebelum bukti paling
-murah didapat, yaitu Tenax jalan di Windows nyata dan lolos Defender.
-Fitur tahan banting bertambah di atas fondasi yang masih punya lubang
-persistensi dasar. Perbaiki lubang itu dulu; guardian sesudahnya.
+Tenax's core is right and lean: thin Rust, official XMRig, zero runtime
+dependencies, native tray, locked pool, desired state, Job Object.
+What is not ponytail is the order and breadth: the design is already 982
+lines across three documents, and Package C/guardian/Iroh were discussed
+before the cheapest evidence was obtained, namely Tenax running on real
+Windows and passing Defender.
+Resilience features are being added on top of a foundation that still has
+basic persistence holes. Fix those holes first; guardian after that.
 
-## P0 — persistensi dasar masih bisa gagal
+## P0 — basic persistence can still fail
 
-1. **Lock basi mengunci kebangkitan.** `SingleInstance` adalah file
-   `create_new` yang hanya dihapus saat Drop (`src/runner.rs:278`).
-   Tray dibunuh paksa/crash: `tenax.lock` tertinggal, trigger berkala
-   5 menit dan logon berikutnya gagal start selamanya sampai file
-   dihapus manual. Ini membatalkan janji persistensi Paket A.
-   Perbaikan terkecil: named mutex Win32 atau file lock OS yang
-   dilepas kernel saat proses mati; PID di file hanya diagnostik.
-2. **Trigger berkala melawan Exit sah.** Task menjalankan `tenax tray`
-   tiap 5 menit tanpa membedakan peluncuran terjadwal dan manual.
-   Desired `stopped` membuat mining tidak jalan, tetapi proses tray
-   tetap hidup lagi sesudah Exit berpassword. Perbaikan terkecil:
-   argumen `tray --scheduled`; mode terjadwal keluar seketika bila
-   desired `stopped` atau autostart mati.
-3. **Failed adalah jalan buntu.** Sesudah `max_restarts` habis,
-   supervisor masuk `Failed`; tick hanya menghidupkan `Stopped` dan
-   `Paused`, jadi tidak ada half-open/coba lagi sesudah cooldown
-   panjang. Circuit breaker tanpa pemulihan bukan persistensi.
-   Perbaikan terkecil: `Failed` boleh coba lagi sesudah cooldown
-   panjang (mis. 30 menit) atau saat kondisi berubah.
-4. **Job Object bertabrakan dengan adopsi engine.** Job
-   `KILL_ON_JOB_CLOSE` membunuh XMRig saat tray mati. Itu benar untuk
-   anti-yatim sekarang, tetapi mustahil digabung dengan adopsi engine
-   hidup/handover Paket C tanpa mengubah kepemilikan job ke
-   supervisor/guardian. Keputusan arsitektur harus eksplisit sebelum
-   kode supervisor ditulis.
+1. **A stale lock blocks revival.** `SingleInstance` is a `create_new`
+   file only deleted on Drop (`src/runner.rs:278`).
+   Kill the tray hard or crash it: `tenax.lock` is left behind, and the
+   5-minute periodic trigger and the next logon fail to start forever
+   until the file is deleted manually. This cancels Package A's
+   persistence promise.
+   Smallest fix: a Win32 named mutex or OS file lock released by the
+   kernel when the process dies; the PID in the file is only diagnostic.
+2. **The periodic trigger fights a legitimate Exit.** The task runs
+   `tenax tray` every 5 minutes without distinguishing scheduled and
+   manual launches.
+   Desired `stopped` keeps mining off, but the tray process still comes
+   back to life after a password-protected Exit. Smallest fix:
+   a `tray --scheduled` argument; scheduled mode exits immediately when
+   desired is `stopped` or autostart is off.
+3. **Failed is a dead end.** Once `max_restarts` is exhausted, the
+   supervisor enters `Failed`; the tick only revives `Stopped` and
+   `Paused`, so there is no half-open/retry after a long cooldown.
+   A circuit breaker without recovery is not persistence.
+   Smallest fix: `Failed` may retry after a long cooldown
+   (e.g. 30 minutes) or when conditions change.
+4. **The Job Object collides with engine adoption.** The
+   `KILL_ON_JOB_CLOSE` job kills XMRig when the tray dies. That is
+   correct for anti-orphan behavior now, but impossible to combine with
+   live-engine adoption/Package C handover without moving job ownership
+   to the supervisor/guardian. The architecture decision must be explicit
+   before supervisor code is written.
 
-## P1 — desain dan kode tidak sinkron
+## P1 — design and code are out of sync
 
-5. **Janji desain belum ada di kode.** Menu profil/mode/Settings/Logs/
-   Check update, ikon status berbeda, notifikasi, CLI
-   `status`/`stop`/`config`, instance kedua membuka status, ACL config,
-   fingerprint TLS terpin fail-closed: tertulis di `DESIGN.md`,
-   belum terbukti di kode. Fingerprint kosong saat ini diterima,
-   berlawanan dengan bunyi desain. Ponytail: coret janji dari desain
-   atau implementasikan; jangan biarkan keduanya hidup.
-6. **Arsitektur dokumen basi.** Daftar modul `DESIGN.md` masih menyebut
-   `tray.rs`/`update.rs` dan tidak menyebut runner/state/health/lock/
-   doctor_security/tray_glue. Tiga dokumen tumpang tindih
-   (DESIGN, guardian-iroh, package-c-plan) akan terus drift.
-   Perbaikan terkecil: satu sumber kebenaran per topik, dokumen lain
-   hanya menunjuk.
-7. **CI lokal tidak sama dengan CI GitHub.** `.github/workflows/ci.yml`
-   di workspace belum memuat job deny/fuzz yang ditambahkan lewat
-   browser. Snapshot lokal bukan cermin repo; audit/push berikutnya
-   bisa menimpa workflow tanpa sadar.
-8. **Update check hampir pasti gagal.** Repo privat + curl tanpa token
-   ke GitHub API latest release (`src/release.rs:194`). Fitur ini
-   memberi rasa update tanpa jalur update nyata. Ponytail: hapus
-   sampai ada kanal rilis yang benar-benar bisa diakses user.
+5. **Design promises not yet in code.** Profile/mode/Settings/Logs/
+   Check update menus, distinct status icons, notifications, CLI
+   `status`/`stop`/`config`, second instance opening status, config ACL,
+   fail-closed pinned TLS fingerprint: written in `DESIGN.md`, not yet
+   proven in code. An empty fingerprint is currently accepted, contrary
+   to the design wording. Ponytail: strike the promise from the design
+   or implement it; do not let both live.
+6. **Stale document architecture.** The `DESIGN.md` module list still
+   names `tray.rs`/`update.rs` and does not name runner/state/health/lock/
+   doctor_security/tray_glue. Three overlapping documents
+   (DESIGN, guardian-iroh, package-c-plan) will keep drifting.
+   Smallest fix: one source of truth per topic, other documents only
+   point to it.
+7. **Local CI does not match GitHub CI.** `.github/workflows/ci.yml`
+   in the workspace does not yet contain the deny/fuzz jobs added via
+   the browser. The local snapshot is not a mirror of the repo; the next
+   audit/push could overwrite the workflow unknowingly.
+8. **The update check is almost certain to fail.** Private repo + curl
+   without a token to the GitHub API latest release
+   (`src/release.rs:194`). This feature gives the feeling of updates
+   without a real update path. Ponytail: remove it until there is a
+   release channel users can actually access.
 
-## P1 — keamanan dan ketahanan yang belum ditutup
+## P1 — unclosed security and resilience gaps
 
-9. **Rahasia di file tanpa ACL.** `config.toml` (wallet + hash kunci)
-   dan `engine/runtime.json` (wallet + token API) ditulis tanpa ACL
-   pengguna, padahal desain menjanjikannya. Port API tetap 18080.
-10. **Backup checksum bukan autentikasi.** `config.toml.bak` +
-    `.sha256` bisa diubah bersamaan oleh penyerang lokal; backup juga
-    ditimpa tiap tray start dari config yang sedang berlaku, jadi
-    config hasil pengalihan wallet ikut menjadi backup sah. State
-    dibackup tetapi tidak pernah direstore.
-11. **Watchdog bisa salah bunuh.** Hashrate nol/API kosong 5 menit
-    memicu restart tanpa masa tenggang inisialisasi RandomX di laptop
-    lambat dan tanpa membedakan pool putus. Restart watchdog ikut
-    menghabiskan jatah `max_restarts` menuju `Failed` permanen.
-12. **Uninstall terlalu berani.** Menghapus seluruh isi folder exe
-    rekursif selain config, lalu `cmd /C del` tertunda dengan path
-    hasil format string (`src/release.rs:245`). Folder portabel yang
-    dicampur file user lain ikut hilang. Ponytail aman: hapus hanya
-    daftar file Tenax yang dikenal.
-13. **Log engine tak berputar.** `logs/xmrig.log` append selamanya;
-    health log sudah berputar, log terbesar justru belum.
+9. **Secrets in files without ACLs.** `config.toml` (wallet + lock hash)
+   and `engine/runtime.json` (wallet + API token) are written without
+   user ACLs, even though the design promises them. The API port is
+   fixed at 18080.
+10. **A backup checksum is not authentication.** `config.toml.bak` +
+    `.sha256` can be changed together by a local attacker; the backup is
+    also overwritten on every tray start from the currently active
+    config, so a wallet-redirected config becomes the legitimate backup.
+    State is backed up but never restored.
+11. **The watchdog can kill wrongly.** Zero hashrate/empty API for
+    5 minutes triggers a restart with no RandomX initialization grace
+    period on slow laptops and no distinction for a dropped pool.
+    Watchdog restarts also consume the `max_restarts` budget toward a
+    permanent `Failed`.
+12. **Uninstall is too aggressive.** It deletes the entire exe folder
+    recursively except config, then a delayed `cmd /C del` with a
+    string-formatted path (`src/release.rs:245`). A portable folder mixed
+    with other user files is lost too. Safe ponytail: delete only the
+    known list of Tenax files.
+13. **The engine log does not rotate.** `logs/xmrig.log` appends forever;
+    the health log already rotates, the largest log does not yet.
 
-## P2 — kerumitan yang belum terbayar
+## P2 — complexity that has not paid off yet
 
-14. **Parser dan kripto manual.** Parser TOML/JSON, SHA-256, hash
-    password iterasi, dan FFI Win32 ditulis tangan demi nol
-    dependensi. Itu masuk akal untuk scaffold, tetapi parser/kripto/
-    binding OS adalah pengecualian klasik ponytail: satu crate matang
-    (`serde`/`toml`, `argon2`, `windows-sys`) lebih kecil risiko
-    daripada ratusan baris manual. Tetap butuh izin install pemilik dan
-    pengukuran ukuran; jangan adopsi semuanya sekaligus.
-15. **UI FFI mendominasi.** `window.rs` 973 + `tray_glue.rs` 999 baris,
-    global `Mutex` dengan `unwrap()` di jalur pesan Windows. Mutex
-    poisoned bisa mengubah error kecil menjadi panic beruntun.
-16. **Komentar 19% baris.** Dokumentasi inline adalah perintah pemilik
-    dan dipertahankan, tetapi sebagian komentar mengulang kode
-    persis di bawahnya. Komentar yang tidak menambah alasan adalah
-    beban rawat; pangkas hanya yang restatement, bukan yang menjelaskan
-    kenapa/invariant/keamanan.
-17. **`doctor_security.rs` memberi rasa aman.** 294 baris cek string
-    atas file sendiri mudah lolos palsu dan tidak menggantikan uji
-    Defender/ACL/TLS nyata. Pertahankan yang menangkap drift nyata,
-    hapus yang hanya memeriksa teks yang baru ditulis Tenax sendiri.
-18. **Fuzz tiap push mahal.** Fuzz 60 detik + install cargo-fuzz membuat
-    CI ±3 menit untuk parser yang jarang berubah. Ponytail: fuzz
-    terjadwal/manual + corpus regresi di unit test; deny tetap tiap push.
-19. **Tes belum menyentuh Windows.** 39 unit test murni bagus, tetapi
-    nol bukti wizard/tray/task XML/Explorer/sleep/Defender. XML task
-    baru (principal tanpa UserId, CalendarTrigger berkala) belum
-    divalidasi Windows nyata. Ini risiko terbesar, bukan kekurangan
-    fitur.
-20. **Iroh belum lulus uji kebutuhan.** Mesh menambah tokio, relay,
-    pairing, kunci, dan permukaan Defender untuk masalah yang belum
-    terbukti sering terjadi. Guardian lokal + cache offline menjawab
-    sebagian besar kebutuhan tanpa jaringan. Iroh hanya bila jumlah
-    perangkat dan kejadian rusak membuktikannya.
+14. **Manual parsers and crypto.** The TOML/JSON parsers, SHA-256,
+    iterated password hashing, and Win32 FFI are hand-written for zero
+    dependencies. That made sense for a scaffold, but parsers/crypto/
+    OS bindings are the classic ponytail exception: one mature crate
+    (`serde`/`toml`, `argon2`, `windows-sys`) is lower risk than hundreds
+    of manual lines. Still needs the owner's install permission and size
+    measurement; do not adopt all of them at once.
+15. **UI FFI dominates.** `window.rs` 973 + `tray_glue.rs` 999 lines,
+    a global `Mutex` with `unwrap()` on the Windows message path. A
+    poisoned mutex can turn a small error into cascading panics.
+16. **Comments are 19% of lines.** Inline documentation is the owner's
+    instruction and stays, but some comments repeat the code directly
+    below them. Comments that add no reasoning are maintenance burden;
+    trim only restatements, not those explaining why/invariants/security.
+17. **`doctor_security.rs` gives a false sense of security.** 294 lines
+    of string checks over its own files pass falsely with ease and do not
+    replace real Defender/ACL/TLS testing. Keep what catches real drift,
+    delete what only checks text Tenax itself just wrote.
+18. **Fuzzing on every push is expensive.** 60 seconds of fuzzing +
+    installing cargo-fuzz makes CI ±3 minutes for parsers that rarely
+    change. Ponytail: scheduled/manual fuzz + regression corpus in unit
+    tests; deny stays on every push.
+19. **Tests do not touch Windows yet.** 39 pure unit tests are good, but
+    zero evidence for wizard/tray/task XML/Explorer/sleep/Defender. The
+    new task XML (principal without UserId, periodic CalendarTrigger)
+    has not been validated on real Windows. This is the biggest risk,
+    not missing features.
+20. **Iroh has not passed the need test.** A mesh adds tokio, relay,
+    pairing, keys, and Defender surface for a problem not yet proven to
+    happen often. A local guardian + offline cache answers most of the
+    need without a network. Iroh only if device count and breakage
+    incidents prove it.
 
-## Yang dipertahankan
+## What to keep
 
-- XMRig resmi terpin + SHA-256, tanpa WinRing0/MSR/packer.
-- Nol dependensi runtime dan binary ±0,5 MB.
-- Desired state, password lock, pool allowlist HashVault.
-- Job Object anti-yatim untuk arsitektur satu proses sekarang.
-- Supervisor murni ter-test, health/watchdog/backup Paket A.
-- cargo-deny, fuzz parser, gerbang ukuran CI.
-- Batas jujur: setelah login, tanpa admin/service, Defender belum
-  terbukti.
+- Official pinned XMRig + SHA-256, no WinRing0/MSR/packer.
+- Zero runtime dependencies and a ±0.5 MB binary.
+- Desired state, password lock, HashVault pool allowlist.
+- Anti-orphan Job Object for the current single-process architecture.
+- Pure tested supervisor, Package A health/watchdog/backup.
+- cargo-deny, parser fuzzing, CI size gate.
+- Honest limits: after logon, no admin/service, Defender not yet proven.
 
-## Urutan perbaikan yang disarankan
+## Recommended fix order
 
-1. Named mutex/file lock OS + `tray --scheduled` hormati Exit.
-2. `Failed` half-open sesudah cooldown + tenggang watchdog awal.
-3. Uji Windows nyata: wizard, tray, task berkala, kill tray/engine,
-   restart, sleep, Defender. Catat hasil apa adanya.
-4. ACL config/runtime, rotasi xmrig.log, uninstall daftar file dikenal.
-5. Sinkronkan desain dengan kode; hapus janji yang tidak dikerjakan.
-6. Baru lanjut Paket B, lalu guardian lokal. Iroh paling akhir.
+1. Named mutex/OS file lock + `tray --scheduled` honoring Exit.
+2. `Failed` half-open after cooldown + initial watchdog grace period.
+3. Real Windows testing: wizard, tray, periodic task, kill tray/engine,
+   restart, sleep, Defender. Record results as they are.
+4. Config/runtime ACLs, xmrig.log rotation, uninstall known-file list.
+5. Sync the design with the code; delete promises not being done.
+6. Only then continue Package B, then local guardian. Iroh last.
 
-## Keputusan yang perlu pemilik
+## Decisions for the owner
 
-- Guardian tetap Paket C penuh, atau guardian lokal dulu tanpa Iroh?
-- Dependensi matang boleh masuk satu-satu (windows-sys/argon2/serde)
-  bila ukuran tetap di gerbang, atau nol dependensi adalah harga mati?
-- Janji desain yang belum ada: dikerjakan atau dicoret dari desain?
+- Guardian stays full Package C, or local guardian first without Iroh?
+- Mature dependencies may enter one at a time (windows-sys/argon2/serde)
+  if size stays within the gate, or is zero dependencies non-negotiable?
+- Unbuilt design promises: implement them or strike them from the design?

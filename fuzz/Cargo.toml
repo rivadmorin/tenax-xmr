@@ -10,7 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 
-# Target fuzz tidak ikut workspace/rilis Tenax.
+# The fuzz target is not part of the Tenax workspace/release.
 [workspace]
 
 [[bin]]

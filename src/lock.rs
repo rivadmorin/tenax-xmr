@@ -1,89 +1,89 @@
-//! Kunci password Tenax: hash + verifikasi, murni std.
-//! Tanggung jawab: SHA-256, hash password+salt beriterasi, format
-//! simpan `salt:hash`, verifikasi. Plaintext tak pernah disimpan.
-//! Bukan: prompt UI (window/main), simpan config (config), RNG salt
-//! (pemanggil, mis. runner::random_token) agar tak ada siklus modul.
-//! Dependensi: std saja (modul daun).
-//! Titik ekstensi: ganti KDF = naikkan ITERATIONS + migrasi format;
-//! jangan turunkan iterasi, jangan simpan password apa adanya.
-//! Batas jujur: ini cegah klik sembarang, bukan enkripsi. Akses admin
-//! atau file config tetap bisa kill proses / hapus config.
+//! Tenax password lock: hash + verification, pure std.
+//! Responsibility: SHA-256, iterated password+salt hash, storage
+//! format `salt:hash`, verification. Plaintext is never stored.
+//! Not: UI prompt (window/main), config storage (config), salt RNG
+//! (caller, e.g. runner::random_token) so there is no module cycle.
+//! Dependencies: std only (leaf module).
+//! Extension point: replacing the KDF = raise ITERATIONS + migrate the format;
+//! do not lower iterations, do not store the password as-is.
+//! Honest limit: this prevents stray clicks, it is not encryption. Admin access
+//! or the config file can still kill the process / delete the config.
 
-/// Iterasi hash: memperlambat tebak offline dari file config curian.
+/// Hash iterations: slows offline guessing from a stolen config file.
 const ITERATIONS: u32 = 100_000;
-/// Panjang salt hex (16 byte) dan hash hex (32 byte SHA-256).
+/// Salt hex length (16 bytes) and hash hex (32-byte SHA-256).
 const SALT_HEX_LEN: usize = 32;
-/// Panjang hash hex tetap agar format simpan bisa divalidasi ketat.
+/// Fixed hash hex length so the storage format can be validated strictly.
 const HASH_HEX_LEN: usize = 64;
 
-/// Hash password dengan salt dari pemanggil; hasil `salt:hash` hex.
-/// Salt wajib 32 hex acak (RNG OS). Password tak dikembalikan/dicetak.
+/// Hash a password with a caller-supplied salt; result is `salt:hash` hex.
+/// Salt must be 32 random hex chars (OS RNG). Password is never returned/printed.
 pub fn hash_password(password: &str, salt_hex: &str) -> String {
-    // Salt ikut di-hash: password sama di instalasi beda hasil beda.
+    // Salt is hashed too: the same password on different installs differs.
     let digest = stretch(password, salt_hex);
-    // Format satu string agar config cukup satu field `lock`.
+    // Single-string format so config needs only one `lock` field.
     format!("{salt_hex}:{}", to_hex(&digest))
 }
 
-/// Benar hanya bila password cocok dengan format simpan `salt:hash`.
-/// Format rusak = false (fail-closed), bukan error/panik.
+/// True only if the password matches the `salt:hash` storage format.
+/// Corrupt format = false (fail-closed), not an error/panic.
 pub fn verify(stored: &str, password: &str) -> bool {
-    // Pisah salt/hash; bentuk lain langsung ditolak.
+    // Split salt/hash; any other shape is rejected outright.
     let Some((salt, expected)) = stored.split_once(':') else {
         return false;
     };
-    // Panjang/hex dicek dulu agar banding di bawah selalu sebanding.
+    // Length/hex are checked first so the comparison below is always like-for-like.
     if !valid_format(stored) {
         return false;
     }
-    // Hitung ulang dengan salt tersimpan, bandingkan constant-time-ish:
-    // semua byte selalu diperiksa, tak berhenti di beda pertama.
+    // Recompute with the stored salt, compare constant-time-ish:
+    // every byte is always checked, never stopping at the first difference.
     let actual = to_hex(&stretch(password, salt));
     let mut diff = 0u8;
-    // XOR akumulatif: nol hanya bila seluruh hash identik.
+    // Cumulative XOR: zero only if the whole hash is identical.
     for (a, b) in actual.bytes().zip(expected.bytes()) {
         diff |= a ^ b;
     }
     diff == 0
 }
 
-/// Format simpan sah: `salt:hash`, 32 hex + ':' + 64 hex lowercase.
-/// Kosong tidak sah di sini; kosong artinya lock belum dipasang.
+/// Valid storage format: `salt:hash`, 32 hex + ':' + 64 lowercase hex.
+/// Empty is not valid here; empty means no lock is set yet.
 pub fn valid_format(stored: &str) -> bool {
-    // Tepat satu pemisah dengan panjang kedua sisi persis.
+    // Exactly one separator with exact lengths on both sides.
     let Some((salt, hash)) = stored.split_once(':') else {
         return false;
     };
-    // Hex lowercase saja: bentuk yang hash_password hasilkan.
+    // Lowercase hex only: the shape hash_password produces.
     salt.len() == SALT_HEX_LEN
         && hash.len() == HASH_HEX_LEN
         && salt.bytes().all(is_lower_hex)
         && hash.bytes().all(is_lower_hex)
 }
 
-// Digit hex lowercase; uppercase ditolak agar format kanonis.
+// Lowercase hex digit; uppercase is rejected so the format stays canonical.
 fn is_lower_hex(b: u8) -> bool {
     b.is_ascii_digit() || (b'a'..=b'f').contains(&b)
 }
 
-// Stretch: SHA-256(salt || password) lalu iterasi atas digest-nya.
+// Stretch: SHA-256(salt || password), then iterate over its digest.
 fn stretch(password: &str, salt_hex: &str) -> [u8; 32] {
-    // Bahan awal gabungan salt+password, urutan tetap jangan diubah.
+    // Initial material is salt+password combined; fixed order, do not change.
     let mut input = Vec::with_capacity(salt_hex.len() + password.len());
     input.extend_from_slice(salt_hex.as_bytes());
     input.extend_from_slice(password.as_bytes());
     let mut digest = sha256(&input);
-    // Iterasi sisanya atas digest mentah, bukan hex (lebih murah).
+    // Remaining iterations over the raw digest, not hex (cheaper).
     for _ in 1..ITERATIONS {
         digest = sha256(&digest);
     }
     digest
 }
 
-// Byte ke hex lowercase, dua digit per byte.
+// Bytes to lowercase hex, two digits per byte.
 fn to_hex(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
-    // Nibble tinggi lalu rendah; unwrap aman: nibble selalu 0..=15.
+    // High nibble then low; unwrap is safe: a nibble is always 0..=15.
     for b in bytes {
         out.push(char::from_digit(u32::from(b >> 4), 16).unwrap());
         out.push(char::from_digit(u32::from(b & 0x0f), 16).unwrap());
@@ -91,9 +91,9 @@ fn to_hex(bytes: &[u8]) -> String {
     out
 }
 
-/// SHA-256 murni (FIPS 180-4), tanpa dependensi eksternal.
+/// Pure SHA-256 (FIPS 180-4), no external dependencies.
 pub fn sha256(input: &[u8]) -> [u8; 32] {
-    // Konstanta putaran K: akar kubik 64 bilangan prima pertama.
+    // Round constants K: cube roots of the first 64 primes.
     const K: [u32; 64] = [
         0x428a_2f98,
         0x7137_4491,
@@ -160,7 +160,7 @@ pub fn sha256(input: &[u8]) -> [u8; 32] {
         0xbef9_a3f7,
         0xc671_78f2,
     ];
-    // Nilai awal H: akar kuadrat 8 bilangan prima pertama.
+    // Initial values H: square roots of the first 8 primes.
     let mut h: [u32; 8] = [
         0x6a09_e667,
         0xbb67_ae85,
@@ -171,20 +171,20 @@ pub fn sha256(input: &[u8]) -> [u8; 32] {
         0x1f83_d9ab,
         0x5be0_cd19,
     ];
-    // Padding: 0x80, nol, lalu panjang bit 64-bit big-endian di akhir.
+    // Padding: 0x80, zeros, then the 64-bit big-endian bit length at the end.
     let bit_len = (input.len() as u64).wrapping_mul(8);
     let mut msg = Vec::with_capacity(input.len() + 72);
     msg.extend_from_slice(input);
     msg.push(0x80);
-    // Nol sampai sisa 56 mod 64, sisakan 8 byte untuk panjang.
+    // Zeros until 56 mod 64, leaving 8 bytes for the length.
     while msg.len() % 64 != 56 {
         msg.push(0);
     }
     msg.extend_from_slice(&bit_len.to_be_bytes());
 
-    // Proses per blok 64 byte; state h diteruskan antar blok.
+    // Process per 64-byte block; state h carries across blocks.
     for block in msg.as_chunks::<64>().0 {
-        // Jadwal pesan w[0..16] langsung dari blok big-endian.
+        // Message schedule w[0..16] directly from the big-endian block.
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
@@ -194,7 +194,7 @@ pub fn sha256(input: &[u8]) -> [u8; 32] {
                 block[i * 4 + 3],
             ]);
         }
-        // w[16..64] diperluas dengan fungsi sigma kecil.
+        // w[16..64] is expanded with the small sigma functions.
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
             let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
@@ -203,10 +203,10 @@ pub fn sha256(input: &[u8]) -> [u8; 32] {
                 .wrapping_add(w[i - 7])
                 .wrapping_add(s1);
         }
-        // Variabel kerja a..h mulai dari state blok sebelumnya.
+        // Working variables a..h start from the previous block state.
         let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) =
             (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
-        // 64 putaran kompresi; semua tambah wrapping mod 2^32.
+        // 64 compression rounds; all additions wrap mod 2^32.
         for i in 0..64 {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ (!e & g);
@@ -218,7 +218,7 @@ pub fn sha256(input: &[u8]) -> [u8; 32] {
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let maj = (a & b) ^ (a & c) ^ (b & c);
             let temp2 = s0.wrapping_add(maj);
-            // Geser register; nilai baru masuk di a dan e.
+            // Shift registers; new values enter at a and e.
             hh = g;
             g = f;
             f = e;
@@ -228,12 +228,12 @@ pub fn sha256(input: &[u8]) -> [u8; 32] {
             b = a;
             a = temp1.wrapping_add(temp2);
         }
-        // Tambahkan hasil blok ke state (feed-forward).
+        // Add the block result into the state (feed-forward).
         for (slot, value) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
             *slot = slot.wrapping_add(value);
         }
     }
-    // Digest akhir: state big-endian berurutan.
+    // Final digest: state in big-endian order.
     let mut out = [0u8; 32];
     for (i, value) in h.iter().enumerate() {
         out[i * 4..i * 4 + 4].copy_from_slice(&value.to_be_bytes());
@@ -247,7 +247,7 @@ mod tests {
 
     #[test]
     fn sha256_known_vectors() {
-        // Vektor resmi FIPS: "abc" dan string kosong.
+        // Official FIPS vectors: "abc" and the empty string.
         assert_eq!(
             to_hex(&sha256(b"abc")),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
@@ -260,22 +260,22 @@ mod tests {
 
     #[test]
     fn hash_verify_round_trip() {
-        // Salt dummy tetap agar test deterministik.
-        let stored = hash_password("rahasia-123", "0123456789abcdef0123456789abcdef");
-        // Format simpan sah dan tak memuat plaintext.
+        // Fixed dummy salt so the test is deterministic.
+        let stored = hash_password("secret-123", "0123456789abcdef0123456789abcdef");
+        // Storage format is valid and contains no plaintext.
         assert!(valid_format(&stored));
-        assert!(!stored.contains("rahasia"));
-        // Password benar lolos, salah/kosong ditolak.
-        assert!(verify(&stored, "rahasia-123"));
-        assert!(!verify(&stored, "rahasia-124"));
+        assert!(!stored.contains("secret"));
+        // Correct password passes, wrong/empty is rejected.
+        assert!(verify(&stored, "secret-123"));
+        assert!(!verify(&stored, "secret-124"));
         assert!(!verify(&stored, ""));
     }
 
     #[test]
     fn verify_rejects_bad_format() {
-        // Format rusak fail-closed, bukan panik/lolos.
+        // Corrupt format fails closed, not a panic/pass.
         assert!(!verify("", "x"));
-        assert!(!verify("bukan-format", "x"));
+        assert!(!verify("not-a-format", "x"));
         assert!(!valid_format("zz:yy"));
     }
 }
