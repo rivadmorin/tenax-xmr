@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo build --release
+      - name: Size report + budget gate
+        shell: pwsh
+        run: $exe = Get-Item target/release/tenax.exe; "tenax.exe $($exe.Length) bytes" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY; if ($exe.Length -gt 5MB) { throw "tenax.exe over 5MB budget" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tenax-windows-x64
+          path: target/release/tenax.exe
+          if-no-files-found: error
+
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: cargo install cargo-fuzz --locked
+      - run: cargo +nightly fuzz run parse_parsers -- -max_total_time=60 -max_len=8192
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts/
+          if-no-files-found: ignore
