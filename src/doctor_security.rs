@@ -153,7 +153,10 @@ fn evaluate(inputs: &Inputs<'_>) -> Vec<Check> {
     // --- lock ---
     match inputs.lock_contents {
         // Without a lock the tray is not running; a clean state, not a problem.
-        None => out.push(check(Level::Ok, "no tenax.lock file (not proof the tray is stopped)")),
+        None => out.push(check(
+            Level::Ok,
+            "no tenax.lock file (not proof the tray is stopped)",
+        )),
         // An existing lock is ambiguous: tray running or crash leftover; do not auto-delete.
         Some(contents) => {
             let pid = contents.trim();
