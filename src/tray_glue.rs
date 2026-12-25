@@ -506,6 +506,7 @@ mod windows {
     const ID_RESUME: usize = 1005;
     const ID_AUTOSTART: usize = 1006;
     const ID_GENERATOR: usize = 1007;
+    const ID_EXPORT_PROFILE: usize = 1008;
     const TIMER_ID: usize = 1;
 
     // wnd_proc carries no context: App is stored thread-local on the UI thread.
@@ -773,6 +774,7 @@ mod windows {
         item(autostart_flag, ID_AUTOSTART, "Autostart after login");
         // One click copies the preconfigured PowerShell installer line.
         item(MF_STRING, ID_GENERATOR, "Copy PowerShell installer");
+        item(MF_STRING, ID_EXPORT_PROFILE, "Export profile...");
         // Exit is always enabled: the user must always be able to quit.
         item(MF_STRING, ID_EXIT, "Exit");
 
@@ -826,6 +828,16 @@ mod windows {
                 if let Some(line) = line {
                     copy_to_clipboard(&line);
                 }
+            }
+            // Export writes the worker profile beside the exe.
+            ID_EXPORT_PROFILE => {
+                with_app(|app| {
+                    let path = app.base.join(crate::profile::PROFILE_FILE);
+                    let text = crate::profile::export(&app.config, "owner-mesh");
+                    if let Err(e) = std::fs::write(&path, text) {
+                        app.last_error = Some(e.to_string());
+                    }
+                });
             }
             // Exit requires the lock; only after passing does DestroyWindow clean up.
             ID_EXIT if unlocked() => {
