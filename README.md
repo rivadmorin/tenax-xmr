@@ -31,7 +31,11 @@ visual test of wizard/tray on real Windows, TLS fingerprint pin
 Architecture: docs/architecture.md. Build/test plan:
 docs/build-prep-plan.md.
 
-## Install (PowerShell one-liner)
+## Install
+
+Tray menu **Copy PowerShell installer** copies a preconfigured
+one-liner (wallet, pool, profile, mode from your config) for
+installing on another computer without typing anything. (PowerShell one-liner)
 
 ```powershell
 irm https://raw.githubusercontent.com/rivadmorin/tenax-xmr/main/install.ps1 | iex

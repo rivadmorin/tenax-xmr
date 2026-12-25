@@ -504,6 +504,7 @@ mod windows {
     const ID_PAUSE: usize = 1004;
     const ID_RESUME: usize = 1005;
     const ID_AUTOSTART: usize = 1006;
+    const ID_GENERATOR: usize = 1007;
     const TIMER_ID: usize = 1;
 
     // wnd_proc carries no context: App is stored thread-local on the UI thread.
@@ -708,6 +709,18 @@ mod windows {
 
     // Open the status window; refresh reads App, with no new polling
     // (API fetch keeps the existing tray tick rhythm).
+    // Copy text via clip.exe stdin: no clipboard FFI, no dependency.
+    fn copy_to_clipboard(text: &str) {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        if let Ok(mut child) = Command::new("clip.exe").stdin(Stdio::piped()).spawn() {
+            if let Some(stdin) = child.stdin.as_mut() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            let _ = child.wait();
+        }
+    }
+
     fn open_status() {
         crate::window::show_status(|| {
             with_app(|app| app.status_lines())
@@ -757,6 +770,8 @@ mod windows {
             MF_STRING
         };
         item(autostart_flag, ID_AUTOSTART, "Autostart after login");
+        // One click copies the preconfigured PowerShell installer line.
+        item(MF_STRING, ID_GENERATOR, "Copy PowerShell installer");
         // Exit is always enabled: the user must always be able to quit.
         item(MF_STRING, ID_EXIT, "Exit");
 
@@ -802,6 +817,13 @@ mod windows {
                             app.last_error = Some(e);
                         }
                     });
+                }
+            }
+            // Generator is lock-free: it only copies public settings.
+            ID_GENERATOR => {
+                let line = with_app(|app| crate::generator::powershell_oneliner(&app.config));
+                if let Some(line) = line {
+                    copy_to_clipboard(&line);
                 }
             }
             // Exit requires the lock; only after passing does DestroyWindow clean up.

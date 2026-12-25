@@ -10,6 +10,7 @@ mod config;
 mod doctor;
 mod doctor_security;
 mod engine;
+mod generator;
 mod health;
 mod lock;
 mod paths;
