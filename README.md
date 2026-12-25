@@ -1,3 +1,5 @@
+![Tenax](assets/tenax-hero.png)
+
 # Tenax (tenax-xmr)
 
 Latin for tenacious, holding fast. Monero (XMR) miner for Windows 10/11
