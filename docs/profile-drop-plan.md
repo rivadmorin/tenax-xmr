@@ -218,3 +218,31 @@ build Phase 1 profile now, or real Windows test first.
    master memory does not leak.
 8. UI language stays English per repo rule; worker labels free in
    any language.
+
+## Network resilience and future-proofing (owner, Friday, 25 December 2026)
+
+- Local mining never depends on the mesh: every network failure
+  degrades to standalone mining with last config, never a crash,
+  never a stop.
+- Reconnect with bounded exponential backoff + jitter; no reconnect
+  storms when the master or relay returns.
+- Relay fallback chain: direct hole-punch, public Iroh relay,
+  optional self-hosted relay; dashboard shows which path is live.
+- Every control message: versioned, size-capped, schema-validated,
+  unknown fields ignored, unknown commands rejected with reason.
+  A future master cannot crash an old worker, and vice versa.
+- Idempotent commands: duplicate delivery applies once; desired
+  state is the source of truth, commands only move it.
+- Circuit breaker per subsystem (mesh, repair transfer, dashboard
+  refresh): repeated failures open the breaker, half-open probe
+  later, mining unaffected.
+- Fuzz the control-message parser in CI like the config parser;
+  property: no input panics or hangs the worker.
+- Deterministic simulation tests: packet loss, delay, reorder,
+  duplicate, partition, master restart mid-command.
+- Soak test: mesh connected 7 days, memory/handle counts flat,
+  heartbeat cost measured and budgeted.
+- Dependency pinning: exact Iroh crate versions, cargo-deny gate,
+  upgrade only with changelog review + chaos suite green.
+- Graceful degradation matrix documented per failure: relay down,
+  master down, DNS down, captive portal, IPv6-only, clock skew.
