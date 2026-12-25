@@ -169,7 +169,7 @@ fn main() -> ExitCode {
         }
         Some("export-profile") => {
             let text = std::fs::read_to_string(base_dir().join(paths::CONFIG));
-            match text.and_then(|t| config::Config::parse(&t).map_err(|e| e.to_string())) {
+            match text.map_err(|e| e.to_string()).and_then(|t| config::Config::parse(&t).map_err(|e| e.to_string())) {
                 Ok(config) => {
                     let path = base_dir().join(profile::PROFILE_FILE);
                     match std::fs::write(&path, profile::export(&config, "owner-mesh")) {
