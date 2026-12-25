@@ -20,7 +20,7 @@ first-run setup wizard (native Win32), native tray supervising XMRig
 (Start/Pause/Resume, left-click/Status menu opens the status+hashrate
 window, idle/battery pause, limited restart, live hashrate
 label, single instance, job object), Windows CI green (fmt/clippy/test/
-build, 5MB exe budget, artifact ~218 KB), release packaging workflow
+build, 5MB exe budget, tenax.exe about 0.52 MB, zip about 3.1 MB), release packaging workflow
 with pinned XMRig 6.27.0 (`xmrig-6.27.0-windows-x64.zip`, SHA-256
 verified from official SHA256SUMS), autostart/update-check/uninstall
 commands, Windows version resource + icon.
@@ -28,6 +28,8 @@ commands, Windows version resource + icon.
 Not yet: Defender/SmartScreen/PUA test pass on clean Windows 10/11,
 visual test of wizard/tray on real Windows, TLS fingerprint pin
 (optional config, empty = XMRig certificate validation only).
+Architecture: docs/architecture.md. Build/test plan:
+docs/build-prep-plan.md.
 
 ## Install (PowerShell one-liner)
 
