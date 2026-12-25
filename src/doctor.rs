@@ -104,7 +104,8 @@ pub fn report() -> String {
             "Desired state: {}\n",
             "Autostart installed: {}\n",
             "Heartbeat: {}\n",
-            "Health log: {}\n"
+            "Health log: {}\n",
+            "Profile file: {}\n"
         ),
         std::env::consts::OS,
         std::env::consts::ARCH,
@@ -128,6 +129,12 @@ pub fn report() -> String {
             "present"
         } else {
             "missing"
+        },
+        // A dropped profile beside an existing config is never applied.
+        if base.join(crate::profile::PROFILE_FILE).exists() {
+            "present (imports only when no config exists)"
+        } else {
+            "none"
         },
     )
 }
