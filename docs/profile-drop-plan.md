@@ -270,3 +270,20 @@ build Phase 1 profile now, or real Windows test first.
   last heartbeat age, last command result, breaker state.
 - Error-path unit tests per taxonomy code plus fuzz corpus seeds
   for malformed control messages.
+
+## UI framework decision (owner, Friday, 25 December 2026)
+
+- Dashboard and future rich UI use **egui** (mature, immediate
+  mode), OLED black + white monochrome theme matching the wireframe
+  and mockup. Owner accepted the size cost after comparison with
+  iced/Slint/native.
+- Tray, wizard, status, and lock prompt stay native Win32: the
+  always-running surface stays light and persistent; egui loads
+  only when the dashboard opens.
+- Expected cost: binary grows from ~0.5 MB toward egui example
+  scale (~11 MB unoptimized; measure real Tenax build), GPU
+  rendering, ~170 crates through cargo-deny gate.
+- Gates before merge: size measured in CI, Defender re-test,
+  dashboard opens/closes without leaking, mining unaffected while
+  dashboard is open, DPI 125-150% checked.
+- Fallback if gates fail: native dashboard, same wireframe.
