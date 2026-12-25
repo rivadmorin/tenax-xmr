@@ -117,3 +117,23 @@ mining to another pool.
   and removable locally (leave mesh, lock required).
 - One master per mesh in v1. Master loss = workers keep mining
   with last config; a new master requires re-pairing, by design.
+
+## Master remote start/stop (owner, Friday, 25 December 2026)
+
+- The master dashboard can start and stop mining on a worker, and
+  restart the worker app, over the mesh control channel. Commands
+  are a closed list only: `start`, `pause`, `resume`, `stop`,
+  `restart-app`, `repair`, `update`. No shell, no arbitrary
+  process control, no wallet/pool change, no file access.
+- Every command is signed by the master identity, carries a
+  nonce + expiry, and is rejected on replay or expiry. The worker
+  logs every received command and its result in its health log.
+- The worker's local lock still wins for local actions; remote
+  stop sets desired state to stopped, remote start sets running.
+  A worker in receive-only mode ignores control commands and only
+  reports status.
+- Stopping the app remotely never deletes files, never disables
+  autostart, and never fights a later local Start. The guardian
+  respects desired state exactly as with local Exit/Pause.
+- Dashboard shows command state per worker: sent, acknowledged,
+  applied, failed, with the worker's reported desired state after.
