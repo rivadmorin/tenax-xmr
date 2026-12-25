@@ -7,6 +7,8 @@
 use libfuzzer_sys::fuzz_target;
 
 // Leaf modules first: config depends on lock, runner depends on config.
+#[path = "../../src/paths.rs"]
+mod paths;
 #[path = "../../src/lock.rs"]
 mod lock;
 #[path = "../../src/config.rs"]

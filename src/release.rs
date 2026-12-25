@@ -138,7 +138,11 @@ fn install_registry() -> Result<(), String> {
             "/t",
             "REG_SZ",
             "/d",
-            &format!("\"{}\" tray {}", exe_path.display(), crate::paths::SCHEDULED_ARG),
+            &format!(
+                "\"{}\" tray {}",
+                exe_path.display(),
+                crate::paths::SCHEDULED_ARG
+            ),
             "/f",
         ],
     )
