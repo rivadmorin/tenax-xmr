@@ -24,7 +24,7 @@ pub fn install_panic_hook(base: PathBuf) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         // Best-effort: logging must never panic inside the panic hook.
-        let _ = append_log(&base, &format!("panic: {info}"));
+        append_log(&base, &format!("panic: {info}"));
         previous(info);
     }));
 }

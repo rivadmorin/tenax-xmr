@@ -134,7 +134,7 @@ fn main() -> ExitCode {
             Err(error) => {
                 // Record and report; scheduled launches stay silent in UI
                 // but the health log keeps the reason.
-                let _ = health::append_log(&base_dir(), &format!("tray error: {error}"));
+                health::append_log(&base_dir(), &format!("tray error: {error}"));
                 eprintln!("{error}");
                 ExitCode::FAILURE
             }
