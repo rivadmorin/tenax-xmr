@@ -12,6 +12,13 @@
 # SHA-256 from SHA256SUMS or the install aborts. After install, pool
 # reachability is tested and the HashVault failover host is written to
 # config.toml if the primary pool host is blocked but failover works.
+#
+# Preconfigured install (many computers, no wizard typing): set
+# TENAX_WALLET (public address only, never seed/private key) and
+# optionally TENAX_POOL / TENAX_PROFILE / TENAX_MODE before running:
+#   $env:TENAX_WALLET='4...'; irm .../install.ps1 | iex
+# The installer writes config.toml from those values; an existing
+# config.toml is never overwritten.
 $ErrorActionPreference = 'Stop'
 # Old PowerShell defaults to TLS 1.0; GitHub requires TLS 1.2+.
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -107,6 +114,25 @@ try {
         } catch { return $false }
     }
     $config = Join-Path $InstallDir 'config.toml'
+    # Preconfigured config from environment, first install only.
+    if ($env:TENAX_WALLET -and -not (Test-Path $config)) {
+        $pool = if ($env:TENAX_POOL) { $env:TENAX_POOL } else { 'pool.hashvault.pro:443' }
+        $profile = if ($env:TENAX_PROFILE) { $env:TENAX_PROFILE } else { 'balanced' }
+        $mode = if ($env:TENAX_MODE) { $env:TENAX_MODE } else { 'idle' }
+        @(
+            "wallet = `"$env:TENAX_WALLET`""
+            "worker = `"$env:COMPUTERNAME`""
+            "pool = `"$pool`""
+            'pool_backup = "pool.hashvault.sh:443"'
+            'tls = true'
+            "profile = `"$profile`""
+            "mode = `"$mode`""
+            'idle_seconds = 300'
+            'pause_on_battery = true'
+            'autostart = true'
+        ) | Set-Content $config -Encoding ascii
+        Write-Host 'config.toml written from TENAX_WALLET; tray starts mining; set a lock password later in config via wizard edit.'
+    }
     if (-not (Test-Pool 'pool.hashvault.pro')) {
         if (Test-Pool 'pool.hashvault.sh') {
             Write-Host 'pool.hashvault.pro unreachable (possible ISP block); failover pool.hashvault.sh works.'
