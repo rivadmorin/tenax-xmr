@@ -139,9 +139,10 @@ mod tests {
     use super::*;
 
     fn master() -> Config {
-        let mut config = Config::default();
-        config.wallet = format!("4{}", "1".repeat(94));
-        config
+        Config {
+            wallet: format!("4{}", "1".repeat(94)),
+            ..Config::default()
+        }
     }
 
     #[test]
@@ -161,8 +162,10 @@ mod tests {
 
     #[test]
     fn bad_pool_rejected() {
-        let mut config = master();
-        config.pool = "pool.evil.example:443".into();
+        let config = Config {
+            pool: "pool.evil.example:443".into(),
+            ..master()
+        };
         let text = export(&config, "m");
         assert!(parse(&text, 0).unwrap_err().contains("profile_invalid"));
     }

@@ -29,8 +29,10 @@ mod tests {
     #[test]
     fn oneliner_carries_wallet_pool_profile_mode() {
         // The generated line must set every env var the installer reads.
-        let mut config = Config::default();
-        config.wallet = "4abc".to_owned();
+        let config = Config {
+            wallet: "4abc".to_owned(),
+            ..Config::default()
+        };
         let line = powershell_oneliner(&config);
         assert!(line.contains("$env:TENAX_WALLET='4abc'"));
         assert!(line.contains("TENAX_POOL='pool.hashvault.pro:443'"));
