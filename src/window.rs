@@ -578,7 +578,11 @@ mod windows {
             }
         }
         // Take the result; outer None = cancelled.
-        PROMPT.lock().unwrap_or_else(|e| e.into_inner()).take().flatten()
+        PROMPT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .flatten()
     }
 
     // Status refresh callback from the tray; dropped when the window closes.

@@ -248,7 +248,11 @@ mod tests {
         let text = fs::read_to_string(base.join("logs/health.log")).unwrap();
         assert_eq!(text.lines().count(), 1);
         assert!(text.contains("line one line two"));
-        fs::write(base.join("logs/health.log"), vec![b'x'; MAX_LOG_BYTES as usize]).unwrap();
+        fs::write(
+            base.join("logs/health.log"),
+            vec![b'x'; MAX_LOG_BYTES as usize],
+        )
+        .unwrap();
         append_log(&base, "after rotate");
         assert!(base.join("logs/health.log.1").exists());
         let text = fs::read_to_string(base.join("logs/health.log")).unwrap();
