@@ -15,6 +15,20 @@ pub const MAX_LOG_BYTES: u64 = 1024 * 1024;
 /// Status is sampled every 10 seconds, so 30 samples = 5 minutes.
 pub const WATCHDOG_BAD_SAMPLES: u32 = 30;
 
+/// Install a panic hook that records the panic to the health log
+/// before the default hook runs, so a crash leaves evidence instead
+/// of vanishing. The message is flattened by append_log; no secrets
+/// are added by Tenax code paths.
+pub fn install_panic_hook(base: PathBuf) {
+    // Keep the previous hook so stderr behavior stays unchanged.
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        // Best-effort: logging must never panic inside the panic hook.
+        let _ = append_log(&base, &format!("panic: {info}"));
+        previous(info);
+    }));
+}
+
 /// Epoch time in seconds; a broken system clock reads as zero, not a panic.
 pub fn epoch_secs() -> u64 {
     // A duration before the epoch only happens if the system clock is very wrong.

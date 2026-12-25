@@ -476,7 +476,10 @@ pub struct EngineStatus {
 pub fn fetch_status(port: u16, token: &str) -> Result<EngineStatus, String> {
     // Loopback only, never a network address: the engine API and
     // its token must not be exposed outside this machine.
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+    // Connect bound too: a squatted/stuck port must not hang the tick.
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let mut stream =
+        TcpStream::connect_timeout(&addr, Duration::from_secs(3)).map_err(|e| e.to_string())?;
     // Read bound so a stuck engine does not hang the tray tick.
     stream
         .set_read_timeout(Some(Duration::from_secs(3)))

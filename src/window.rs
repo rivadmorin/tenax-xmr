@@ -330,7 +330,7 @@ mod windows {
             password: text_of(hwnd, ID_PASSWORD),
         };
         // Hold the state lock during apply so the result cannot race another wnd_proc.
-        let mut guard = STATE.lock().unwrap();
+        let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(state) = guard.as_mut() {
             // Apply on top of base: fields the wizard does not edit are preserved.
             // 16-byte salt from the runner OS RNG token; failure = shown error.
@@ -438,7 +438,7 @@ mod windows {
             // OK: take the password edit contents, then close.
             WM_COMMAND if w_param & 0xffff == IDOK => {
                 let value = text_of(hwnd, ID_PASSWORD);
-                *PROMPT.lock().unwrap() = Some(Some(value));
+                *PROMPT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Some(value));
                 DestroyWindow(hwnd);
                 0
             }
@@ -471,7 +471,7 @@ mod windows {
         // A dialog is already open: fail closed, do not nest.
         let _guard = DialogGuard::acquire()?;
         // Reset the result before the window is created.
-        *PROMPT.lock().unwrap() = None;
+        *PROMPT.lock().unwrap_or_else(|e| e.into_inner()) = None;
         // SAFETY: handles null-checked; wide() alive during FFI calls.
         unsafe {
             let instance = GetModuleHandleW(null());
@@ -578,7 +578,7 @@ mod windows {
             }
         }
         // Take the result; outer None = cancelled.
-        PROMPT.lock().unwrap().take().flatten()
+        PROMPT.lock().unwrap_or_else(|e| e.into_inner()).take().flatten()
     }
 
     // Status refresh callback from the tray; dropped when the window closes.
@@ -589,7 +589,7 @@ mod windows {
     unsafe fn refresh_status_text(hwnd: Hwnd) {
         // Call the callback without holding the lock during SetWindowTextW.
         let lines = {
-            let mut guard = STATUS_REFRESH.lock().unwrap();
+            let mut guard = STATUS_REFRESH.lock().unwrap_or_else(|e| e.into_inner());
             match guard.as_mut() {
                 Some(refresh) => refresh(),
                 None => return,
@@ -631,7 +631,7 @@ mod windows {
             // Destroyed: timer off, callback dropped, loop ends.
             WM_DESTROY => {
                 KillTimer(hwnd, STATUS_TIMER);
-                *STATUS_REFRESH.lock().unwrap() = None;
+                *STATUS_REFRESH.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 PostQuitMessage(0);
                 0
             }
@@ -649,7 +649,7 @@ mod windows {
             return;
         };
         // Install the callback before the window is created.
-        *STATUS_REFRESH.lock().unwrap() = Some(Box::new(refresh));
+        *STATUS_REFRESH.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(refresh));
         // SAFETY: handles null-checked; wide() alive during FFI calls.
         unsafe {
             let instance = GetModuleHandleW(null());
@@ -688,7 +688,7 @@ mod windows {
             );
             // Creation failure: drop the callback, tray keeps running.
             if hwnd.is_null() {
-                *STATUS_REFRESH.lock().unwrap() = None;
+                *STATUS_REFRESH.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 return;
             }
             // Read-only multiline status text, window-wide.
@@ -749,7 +749,7 @@ mod windows {
         // Initial control values from the existing config.
         let form = WizardForm::from_config(base);
         // Install state before the window is created so wnd_proc is ready.
-        *STATE.lock().unwrap() = Some(State {
+        *STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(State {
             base: base.clone(),
             result: None,
         });
@@ -980,7 +980,7 @@ mod windows {
             }
         }
         // take() clears the state; None result = user cancelled.
-        let state = STATE.lock().unwrap().take();
+        let state = STATE.lock().unwrap_or_else(|e| e.into_inner()).take();
         Ok(state.and_then(|s| s.result))
     }
 }

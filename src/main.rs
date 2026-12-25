@@ -120,6 +120,8 @@ fn require_lock() -> bool {
 }
 
 fn main() -> ExitCode {
+    // Crash evidence first: panics land in logs/health.log.
+    health::install_panic_hook(base_dir());
     // First argument is the command; --scheduled only marks the Tenax task.
     let args: Vec<String> = std::env::args().skip(1).collect();
     let scheduled = args.iter().any(|arg| arg == "--scheduled");
@@ -130,6 +132,9 @@ fn main() -> ExitCode {
         None | Some("tray") => match run_tray(scheduled) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
+                // Record and report; scheduled launches stay silent in UI
+                // but the health log keeps the reason.
+                let _ = health::append_log(&base_dir(), &format!("tray error: {error}"));
                 eprintln!("{error}");
                 ExitCode::FAILURE
             }

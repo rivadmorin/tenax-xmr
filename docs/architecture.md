@@ -100,6 +100,14 @@ fields, strict where safety matters:
 - Security refusal: checksum mismatch in installer/repair, lock
   password wrong/cancelled, pool outside allowlist; action denied.
 - Every error path is logged to health log without secrets.
+- Panics are caught by a hook that writes `panic: ...` to the health
+  log before the default hook; a crash leaves evidence.
+- Poisoned UI mutexes recover via `into_inner` instead of panicking
+  repeatedly in the Windows message path.
+- Engine API connect and read both time out at 3 s; response size is
+  capped at 64 KB; corrupt chunked bodies stop, never panic.
+- Tray top-level errors are logged with reason; scheduled launches
+  stay silent in UI but never silent in the log.
 
 ## 7. Security and privacy
 
