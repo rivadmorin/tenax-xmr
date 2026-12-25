@@ -34,7 +34,10 @@ pub fn export(config: &Config, mesh_name: &str) -> String {
         config.mode.as_str(),
         mesh_name,
     );
-    format!("{body}checksum = \"{}\"\n", crate::health::checksum_hex(body.as_bytes()))
+    format!(
+        "{body}checksum = \"{}\"\n",
+        crate::health::checksum_hex(body.as_bytes())
+    )
 }
 
 /// Parse and validate a profile. Fail closed on any problem:
@@ -98,7 +101,9 @@ pub fn parse(text: &str, now_unix: u64) -> Result<Profile, String> {
     if !ticket.is_empty() && expires <= now_unix {
         return Err("ticket_expired: pairing ticket expired".to_owned());
     }
-    config.validate().map_err(|e| format!("profile_invalid: {e}"))?;
+    config
+        .validate()
+        .map_err(|e| format!("profile_invalid: {e}"))?;
     Ok(Profile {
         config,
         mesh_name,
