@@ -137,3 +137,22 @@ mining to another pool.
   respects desired state exactly as with local Exit/Pause.
 - Dashboard shows command state per worker: sent, acknowledged,
   applied, failed, with the worker's reported desired state after.
+
+## Dashboard suggestions (assistant, accepted Friday, 25 December 2026)
+
+1. Total hashrate + estimated XMR/day + HashVault payout ETA on
+   the master dashboard: one number for what all machines earn.
+2. Worker-lost warning: heartbeat silent past a threshold raises a
+   tray notification on the master.
+3. Per-worker profile at export time: laptop worker eco, desktop
+   worker max, not one uniform profile for all.
+4. Automatic worker name plus free label, e.g. "laptop-kamar",
+   "pc-gudang", so the dashboard reads like an inventory.
+5. Short dashboard history: last-24h hashrate summary per worker,
+   no heavy charts.
+6. Repair button on the dashboard for old/broken workers; package
+   hash verification still applies, local lock can still refuse.
+7. Receive-only worker mode: status reporting only, master control
+   commands ignored.
+8. Export worker list from the dashboard to a file for machine
+   inventory records.
