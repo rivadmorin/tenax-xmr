@@ -404,6 +404,10 @@ pub fn spawn_engine(exe: &Path, runtime_config: &Path, log: &Path) -> Result<Chi
     if let Some(parent) = log.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
+    // Rotate a grown log once (5 MB) so the folder never bloats.
+    if fs::metadata(log).map(|m| m.len() > 5_000_000).unwrap_or(false) {
+        let _ = fs::rename(log, log.with_extension("log.1"));
+    }
     // Append, not truncate: previous crash history remains
     // for diagnosis after a restart.
     let log_file = OpenOptions::new()

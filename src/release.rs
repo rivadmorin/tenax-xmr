@@ -203,6 +203,10 @@ pub fn update_check() -> ExitCode {
     let out = Command::new("curl.exe")
         .args([
             "-fsSL",
+            "--connect-timeout",
+            "10",
+            "--max-time",
+            "30",
             "-H",
             "Accept: application/vnd.github+json",
             "https://api.github.com/repos/rivadmorin/tenax-xmr/releases/latest",
@@ -242,7 +246,7 @@ pub fn update_check() -> ExitCode {
         }
         // Offline / HTTP error / private repo: one general failure message.
         _ => {
-            eprintln!("update check failed (offline/private repo without a token)");
+            eprintln!("update check failed (offline or GitHub unreachable)");
             ExitCode::FAILURE
         }
     }

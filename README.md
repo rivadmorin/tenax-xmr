@@ -27,6 +27,19 @@ Not yet: Defender/SmartScreen/PUA test pass on clean Windows 10/11,
 visual test of wizard/tray on real Windows, TLS fingerprint pin
 (optional config, empty = XMRig certificate validation only).
 
+## Install (PowerShell one-liner)
+
+```powershell
+irm https://raw.githubusercontent.com/rivadmorin/tenax-xmr/main/install.ps1 | iex
+```
+
+Downloads the latest release, verifies SHA-256, installs to
+`%LOCALAPPDATA%\Tenax` (existing config/state preserved), launches the
+tray. ISP-block support built in: direct download, then
+DNS-over-HTTPS resolution, then GitHub mirrors (checksum still
+decides), plus a HashVault pool reachability test that switches to
+the `pool.hashvault.sh` failover when the primary host is blocked.
+
 ## Use
 
 Commands: `doctor`, `config-example`, `tray`, `autostart-on`,
