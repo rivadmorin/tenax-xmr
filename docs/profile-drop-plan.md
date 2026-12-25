@@ -246,3 +246,27 @@ build Phase 1 profile now, or real Windows test first.
   upgrade only with changelog review + chaos suite green.
 - Graceful degradation matrix documented per failure: relay down,
   master down, DNS down, captive portal, IPv6-only, clock skew.
+
+## Error handling (owner, Friday, 25 December 2026)
+
+- Error taxonomy shared master/worker: `profile_invalid`,
+  `ticket_expired`, `ticket_reused`, `mesh_unreachable`,
+  `command_rejected`, `command_expired`, `version_mismatch`,
+  `repair_hash_mismatch`, `worker_receive_only`. Every error has
+  a stable code, a plain-English message, and a next action.
+- Fail closed on identity and repair; fail open on mining: a mesh
+  or dashboard error never stops local mining.
+- No panic path in network code: parser, transport, and command
+  handlers return Result; panic hook logs and the supervisor
+  restarts the mesh task, not the miner.
+- Bounded everything: message size, queue length, retry count,
+  reconnect rate, log size. Overflow drops oldest status, never
+  commands, and says so in the health log.
+- Every remote command result is acknowledged with applied state
+  or error code; master dashboard shows it, nothing fails silently.
+- Health log records network errors with code + peer label, never
+  ticket values, keys, or wallet beyond the public address.
+- Doctor gains mesh checks: identity present, master reachable,
+  last heartbeat age, last command result, breaker state.
+- Error-path unit tests per taxonomy code plus fuzz corpus seeds
+  for malformed control messages.
