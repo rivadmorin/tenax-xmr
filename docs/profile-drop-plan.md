@@ -1,0 +1,97 @@
+# Profile drop plan
+
+Owner request, Friday, 25 December 2026: create a profile on the
+main computer, drop one file on a second computer, Tenax detects it
+automatically, config applies, and the Iroh mesh connects without
+manual pairing.
+
+## Goal
+
+- One profile file carries public settings only: wallet (public
+  address), pool, CPU profile, mode, worker name pattern.
+- Dropping the file into the Tenax folder (or opening it with
+  `tenax.exe`) applies it on next start; no wizard typing.
+- The same file carries a one-time, short-lived Iroh pairing
+  ticket; the new device exchanges it for its own identity and
+  joins the owner's mesh automatically.
+- The profile file is deleted after successful import.
+
+## Non-goals
+
+- No seed phrase, private key, or lock password in the file, ever.
+  The lock password is created on the destination computer.
+- No silent install: the user still runs the installer or exe.
+- No public swarm: mesh membership stays owner-paired devices only.
+
+## Format
+
+`tenax-profile.toml`, versioned, plain text, human-readable:
+
+```toml
+version = 1
+wallet = "PUBLIC_XMR_ADDRESS"
+pool = "pool.hashvault.pro:443"
+pool_backup = "pool.hashvault.sh:443"
+profile = "balanced"   # eco | balanced | max
+mode = "idle"          # always | idle
+worker = "auto"        # auto = computer name
+mesh_name = "owner-mesh"
+pairing_ticket = ""    # one-time, expires; empty until Iroh lands
+pairing_expires = 0    # unix seconds
+```
+
+Unknown keys are rejected, same strictness as `config.toml`.
+Pool stays on the HashVault allowlist; a profile cannot redirect
+mining to another pool.
+
+## Phases
+
+### Phase 1 — profile export/import (now, no Iroh)
+
+1. `src/profile.rs`: parse/serialize profile, strict validation,
+   reuse `config` validators (wallet shape, pool allowlist).
+2. Tray menu **Export profile...**: writes `tenax-profile.toml`
+   beside the exe from current config, pairing fields empty.
+3. Import on start: if `tenax-profile.toml` exists in the base
+   folder and no `config.toml` yet, validate, write `config.toml`,
+   delete the profile file, log to health log. If `config.toml`
+   already exists, leave the profile untouched and warn in doctor
+   (never overwrite a working config silently).
+4. CLI `tenax export-profile` / `tenax import-profile <file>` for
+   scripting; same code path as tray/startup.
+5. Unit tests: round-trip, bad pool rejected, unknown key
+   rejected, import refuses overwrite, expired ticket rejected.
+6. README + architecture doc updated; CI green gate.
+
+### Phase 2 — Iroh pairing ticket (with mesh build)
+
+1. Main computer mints a one-time ticket (random, hashed at rest,
+   expiry minutes, single use) and embeds it in the exported
+   profile.
+2. New device presents the ticket over the Iroh control ALPN,
+   proves possession, receives its own device identity; ticket is
+   burned on first use, replay fails.
+3. Mesh membership list updates on all paired devices; repair
+   packages still verify hash/signature before execution.
+4. Profile file deleted after import, ticket included.
+5. Chaos cases: expired ticket, reused ticket, profile dropped on
+   already-configured machine, two devices racing one ticket.
+
+## Security notes
+
+- A leaked profile before Phase 2 exposes only a public wallet
+  address and settings. After Phase 2 it also holds a live ticket
+  until expiry or first use: treat the file like a pairing code,
+  short expiry, delete after import, never commit it to git.
+- Import is fail-closed: any validation error leaves config
+  untouched and keeps the profile file for inspection.
+- Doctor reports: profile present/imported/refused, ticket state
+  (never the ticket value).
+
+## Definition of done
+
+- Phase 1: export on machine A, drop file on clean machine B,
+  Tenax starts mining with A's settings, no wizard, profile file
+  gone, CI green, Windows spot-check recorded.
+- Phase 2: same flow additionally joins the mesh with no manual
+  pairing, ticket replay proven rejected.
