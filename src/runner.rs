@@ -299,7 +299,7 @@ impl SingleInstance {
             let canonical = path
                 .parent()
                 .and_then(|parent| fs::canonicalize(parent).ok())
-                .map(|parent| parent.join("tenax.lock"))
+                .map(|parent| parent.join(crate::paths::LOCK))
                 .unwrap_or_else(|| path.to_path_buf());
             let normalized = canonical.to_string_lossy().to_lowercase();
             let digest = crate::lock::sha256(normalized.as_bytes());

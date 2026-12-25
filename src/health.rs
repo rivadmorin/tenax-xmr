@@ -147,13 +147,13 @@ pub fn write_heartbeat(
         env!("CARGO_PKG_VERSION")
     );
     // Heartbeat failure is recorded by the caller via status; the tray keeps running.
-    let _ = write_atomic(&base.join("tenax.heartbeat"), text.as_bytes());
+    let _ = write_atomic(&base.join(crate::paths::HEARTBEAT), text.as_bytes());
 }
 
 /// Heartbeat age in seconds; None if missing/corrupt/clock jumped backwards.
 pub fn heartbeat_age_secs(base: &Path) -> Option<u64> {
     // Read only small text; the key=value format is order-tolerant.
-    let text = fs::read_to_string(base.join("tenax.heartbeat")).ok()?;
+    let text = fs::read_to_string(base.join(crate::paths::HEARTBEAT)).ok()?;
     let epoch = text.lines().find_map(|line| {
         line.strip_prefix("epoch=")
             .and_then(|v| v.trim().parse::<u64>().ok())
@@ -266,7 +266,7 @@ mod tests {
         let base = temp_base("heartbeat");
         write_heartbeat(&base, "running", "Running", Some(123.0), 2);
         assert!(heartbeat_age_secs(&base).unwrap() <= 2);
-        let text = fs::read_to_string(base.join("tenax.heartbeat")).unwrap();
+        let text = fs::read_to_string(base.join(crate::paths::HEARTBEAT)).unwrap();
         assert!(!text.contains("wallet"));
         assert!(!text.contains("token"));
         let _ = fs::remove_dir_all(base);

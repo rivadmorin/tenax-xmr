@@ -85,11 +85,12 @@ fn task_xml(exe_path: &std::path::Path) -> String {
             "<RestartOnFailure><Interval>PT1M</Interval><Count>3</Count>",
             "</RestartOnFailure></Settings>\n",
             "<Actions Context=\"Author\"><Exec><Command>{}</Command>",
-            "<Arguments>tray --scheduled</Arguments>",
+            "<Arguments>tray {}</Arguments>",
             "<WorkingDirectory>{}</WorkingDirectory>",
             "</Exec></Actions>\n</Task>\n"
         ),
         xml_escape(&exe_path.display().to_string()),
+        crate::paths::SCHEDULED_ARG,
         xml_escape(&dir.display().to_string())
     )
 }
@@ -137,7 +138,7 @@ fn install_registry() -> Result<(), String> {
             "/t",
             "REG_SZ",
             "/d",
-            &format!("\"{}\" tray --scheduled", exe_path.display()),
+            &format!("\"{}\" tray {}", exe_path.display(), crate::paths::SCHEDULED_ARG),
             "/f",
         ],
     )
@@ -276,11 +277,11 @@ pub fn uninstall() -> ExitCode {
     let known = [
         "config.toml.bak",
         "config.toml.bak.sha256",
-        "tenax.state",
+        crate::paths::STATE,
         "tenax.state.bak",
         "tenax.state.bak.sha256",
-        "tenax.heartbeat",
-        "tenax.lock",
+        crate::paths::HEARTBEAT,
+        crate::paths::LOCK,
         "README.md",
         "config.example.toml",
         "LICENSE",
@@ -290,7 +291,7 @@ pub fn uninstall() -> ExitCode {
         let _ = std::fs::remove_file(dir.join(name));
     }
     if !keep_config {
-        let _ = std::fs::remove_file(dir.join("config.toml"));
+        let _ = std::fs::remove_file(dir.join(crate::paths::CONFIG));
     }
     // Known Tenax directories only.
     for name in ["engine", "logs"] {

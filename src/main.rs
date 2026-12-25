@@ -12,6 +12,7 @@ mod doctor_security;
 mod engine;
 mod health;
 mod lock;
+mod paths;
 mod platform;
 mod release;
 mod runner;
@@ -44,7 +45,7 @@ fn scheduled_should_exit(scheduled: bool, autostart: bool, desired: state::Desir
 // Tray path: first-time setup if needed, then the tray.
 fn run_tray(scheduled: bool) -> Result<(), String> {
     let base = base_dir();
-    let config_path = base.join("config.toml");
+    let config_path = base.join(paths::CONFIG);
     // A periodic task before first-time setup must not pop up the wizard.
     if scheduled && !config_path.exists() {
         return Ok(());
@@ -93,7 +94,7 @@ fn run_tray(scheduled: bool) -> Result<(), String> {
 // Limit: stdin echo is visible in the terminal (ponytail, noted in README).
 fn require_lock() -> bool {
     // Read config; parse failure/missing is not this gate's concern.
-    let Ok(text) = std::fs::read_to_string(base_dir().join("config.toml")) else {
+    let Ok(text) = std::fs::read_to_string(base_dir().join(paths::CONFIG)) else {
         return true;
     };
     let Ok(config) = config::Config::parse(&text) else {
@@ -124,8 +125,8 @@ fn main() -> ExitCode {
     health::install_panic_hook(base_dir());
     // First argument is the command; --scheduled only marks the Tenax task.
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let scheduled = args.iter().any(|arg| arg == "--scheduled");
-    let command = args.into_iter().find(|arg| arg != "--scheduled");
+    let scheduled = args.iter().any(|arg| arg == paths::SCHEDULED_ARG);
+    let command = args.into_iter().find(|arg| arg != paths::SCHEDULED_ARG);
     // Command routing only; logic lives in each owning module.
     match command.as_deref() {
         // No argument = tray: double-clicking the exe runs it directly.

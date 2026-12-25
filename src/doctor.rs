@@ -30,7 +30,7 @@ pub fn report() -> String {
 
     // The three config states are normalized to the same tuple for uniform rendering.
     let (config_status, profile, mode, autostart, pool, pool_backup, engine_config, lock_status) =
-        match fs::read_to_string(base.join("config.toml")) {
+        match fs::read_to_string(base.join(crate::paths::CONFIG)) {
             // An existing file is not necessarily valid: parsing decides the displayed status.
             Ok(input) => match Config::parse(&input) {
                 Ok(config) => {

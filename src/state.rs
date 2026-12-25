@@ -62,7 +62,7 @@ impl Desired {
 /// Read desired from the app folder; missing file = Running (new
 /// install), corrupt file = Stopped (never invent desire to mine).
 pub fn load(base: &Path) -> Desired {
-    match std::fs::read_to_string(base.join("tenax.state")) {
+    match std::fs::read_to_string(base.join(crate::paths::STATE)) {
         Ok(text) => Desired::parse(&text),
         Err(_) => Desired::Running,
     }
@@ -76,7 +76,7 @@ pub fn save(base: &Path, desired: Desired) -> Result<(), String> {
     std::fs::write(&tmp, format!("desired={}\n", desired.as_str()))
         .map_err(|e| format!("failed to write state: {e}"))?;
     // The rename overwrites the old file at once; no empty-file window.
-    std::fs::rename(&tmp, base.join("tenax.state"))
+    std::fs::rename(&tmp, base.join(crate::paths::STATE))
         .map_err(|e| format!("failed to save state: {e}"))
 }
 

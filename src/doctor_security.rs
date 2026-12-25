@@ -196,9 +196,9 @@ fn render(checks: &[Check]) -> String {
 /// Security check report for the install folder; read-only, without the engine.
 pub fn report(base: &std::path::Path) -> String {
     // Thin I/O: a missing file becomes None, evaluate decides its level.
-    let config = std::fs::read_to_string(base.join("config.toml")).ok();
+    let config = std::fs::read_to_string(base.join(crate::paths::CONFIG)).ok();
     let runtime = std::fs::read_to_string(base.join("engine/runtime.json")).ok();
-    let lock = std::fs::read_to_string(base.join("tenax.lock")).ok();
+    let lock = std::fs::read_to_string(base.join(crate::paths::LOCK)).ok();
     // Pure evaluation first, rendering later: logic testable without files.
     let checks = evaluate(&Inputs {
         config_toml: config.as_deref(),

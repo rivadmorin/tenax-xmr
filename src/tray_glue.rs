@@ -87,14 +87,14 @@ impl App {
     /// Create an instance; error string is display-ready, no panics.
     pub fn new(base: &Path) -> Result<Self, String> {
         // Lock first: a second instance fails before touching config/engine.
-        let lock = runner::SingleInstance::acquire(&base.join("tenax.lock"))?;
+        let lock = runner::SingleInstance::acquire(&base.join(crate::paths::LOCK))?;
         // A corrupt config is restored from the checksum backup if available.
-        let _ = crate::health::restore_if_corrupt(&base.join("config.toml"), |bytes| {
+        let _ = crate::health::restore_if_corrupt(&base.join(crate::paths::CONFIG), |bytes| {
             std::str::from_utf8(bytes)
                 .map(|text| Config::parse(text).is_ok())
                 .unwrap_or(false)
         });
-        let text = std::fs::read_to_string(base.join("config.toml"))
+        let text = std::fs::read_to_string(base.join(crate::paths::CONFIG))
             .map_err(|e| format!("config.toml could not be read: {e}"))?;
         let config = Config::parse(&text).map_err(|e| e.to_string())?;
         // Validate pools + fingerprint before runtime.json is written.
@@ -107,7 +107,7 @@ impl App {
             &crate::engine::xmrig_config_json(&config, API_PORT, &token),
         )?;
         // Corrupt state restores from the checksum backup if valid.
-        let _ = crate::health::restore_if_corrupt(&base.join("tenax.state"), |bytes| {
+        let _ = crate::health::restore_if_corrupt(&base.join(crate::paths::STATE), |bytes| {
             std::str::from_utf8(bytes)
                 .map(|text| crate::state::Desired::parse_strict(text).is_some())
                 .unwrap_or(false)
@@ -115,8 +115,8 @@ impl App {
         // The last Desired decides whether mining starts on its own or stays paused.
         let desired = crate::state::load(base);
         // Last valid backup for crash/corrupt-file recovery.
-        let _ = crate::health::backup_file(&base.join("config.toml"));
-        let _ = crate::health::backup_file(&base.join("tenax.state"));
+        let _ = crate::health::backup_file(&base.join(crate::paths::CONFIG));
+        let _ = crate::health::backup_file(&base.join(crate::paths::STATE));
         crate::health::append_log(base, "tray start");
         Ok(Self {
             base: base.to_path_buf(),
@@ -178,7 +178,7 @@ impl App {
             self.last_error = Some(e);
         } else {
             // Fresh backup on every change: never restore a stale desire.
-            let _ = crate::health::backup_file(&self.base.join("tenax.state"));
+            let _ = crate::health::backup_file(&self.base.join(crate::paths::STATE));
         }
     }
 
@@ -424,7 +424,7 @@ impl App {
         crate::release::set_autostart(enable)?;
         self.config.autostart = enable;
         self.config
-            .save(&self.base.join("config.toml"))
+            .save(&self.base.join(crate::paths::CONFIG))
             .map_err(|e| e.to_string())?;
         Ok(enable)
     }
