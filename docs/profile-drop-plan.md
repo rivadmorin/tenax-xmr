@@ -175,3 +175,27 @@ mining to another pool.
    the dashboard.
 8. Daily master tray summary: total hashrate, workers online,
    estimated XMR for the day, once a day.
+
+## Maturity checklist (assistant, accepted Friday, 25 December 2026)
+
+1. Mesh chaos tests: master dies, worker loses network, expired
+   ticket, two workers race one ticket. All fail safe; local
+   mining never dies with the mesh.
+2. Control message size cap + protocol version: old workers reject
+   new commands clearly instead of crashing.
+3. Identity rotation: master/worker keys rotate periodically; a
+   lost device is revoked from the mesh immediately.
+4. Dashboard useful before mesh: master shows itself plus last
+   known workers labeled stale.
+5. Visual import confirmation on the destination computer:
+   "Profile from master X, wallet ...abc, accept?" One click,
+   never silent.
+6. Profile checksum: a damaged/truncated profile file is rejected
+   before import.
+7. Mesh bandwidth saving: rare heartbeat, compact status, repair
+   transfers only while idle.
+8. Operator documentation: one page for adding a worker, revoking
+   a worker, replacing the master, recovering from master loss.
+
+With this chapter the plan is mature. Remaining owner decision:
+build Phase 1 profile now, or real Windows test first.
