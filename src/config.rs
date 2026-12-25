@@ -21,6 +21,7 @@ pub enum Profile {
     Eco,
     Balanced,
     Max,
+    Auto,
 }
 
 impl Profile {
@@ -31,6 +32,8 @@ impl Profile {
             Self::Eco => 25,
             Self::Balanced => 50,
             Self::Max => 100,
+            // Auto ceiling until activity/hardware logic lands: balanced.
+            Self::Auto => 50,
         }
     }
 
@@ -41,6 +44,7 @@ impl Profile {
             Self::Eco => "eco",
             Self::Balanced => "balanced",
             Self::Max => "max",
+            Self::Auto => "auto",
         }
     }
 }
@@ -152,6 +156,7 @@ impl Config {
                         "eco" => Profile::Eco,
                         "balanced" => Profile::Balanced,
                         "max" => Profile::Max,
+                        "auto" => Profile::Auto,
                         other => {
                             return Err(ConfigError(format!(
                                 "line {}: unknown profile: {other}",

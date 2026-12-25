@@ -360,6 +360,7 @@ impl App {
             crate::config::Profile::Eco => "Eco",
             crate::config::Profile::Balanced => "Balanced",
             crate::config::Profile::Max => "Maximum",
+            crate::config::Profile::Auto => "Auto",
         };
         let mode = match self.config.mode {
             crate::config::Mode::Always => "Always",

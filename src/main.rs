@@ -15,6 +15,7 @@ mod health;
 mod lock;
 mod paths;
 mod platform;
+mod profile;
 mod release;
 mod runner;
 mod state;
@@ -47,6 +48,10 @@ fn scheduled_should_exit(scheduled: bool, autostart: bool, desired: state::Desir
 fn run_tray(scheduled: bool) -> Result<(), String> {
     let base = base_dir();
     let config_path = base.join(paths::CONFIG);
+    // Dropped worker profile imports before the wizard is considered.
+    if let Err(error) = profile::import_dropped(&base, health::epoch_secs()) {
+        health::append_log(&base, &format!("profile import refused: {error}"));
+    }
     // A periodic task before first-time setup must not pop up the wizard.
     if scheduled && !config_path.exists() {
         return Ok(());
@@ -160,6 +165,28 @@ fn main() -> ExitCode {
                 release::autostart(false)
             } else {
                 ExitCode::FAILURE
+            }
+        }
+        Some("export-profile") => {
+            let text = std::fs::read_to_string(base_dir().join(paths::CONFIG));
+            match text.and_then(|t| config::Config::parse(&t).map_err(|e| e.to_string())) {
+                Ok(config) => {
+                    let path = base_dir().join(profile::PROFILE_FILE);
+                    match std::fs::write(&path, profile::export(&config, "owner-mesh")) {
+                        Ok(()) => {
+                            println!("wrote {}", path.display());
+                            ExitCode::SUCCESS
+                        }
+                        Err(e) => {
+                            eprintln!("{e}");
+                            ExitCode::FAILURE
+                        }
+                    }
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::FAILURE
+                }
             }
         }
         Some("update") => release::update_check(),
