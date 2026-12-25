@@ -156,3 +156,22 @@ mining to another pool.
    commands ignored.
 8. Export worker list from the dashboard to a file for machine
    inventory records.
+
+## More suggestions (assistant, accepted Friday, 25 December 2026)
+
+1. Per-worker mining schedule from the master (office worker nights
+   only, home worker always); local override still wins.
+2. Per-worker temperature/battery limits reported on the dashboard,
+   automatic pause past the limit.
+3. Staged updates: master updates one worker first, the rest only
+   after it proves healthy; one bad version cannot drop all machines.
+4. Standby master: one worker designated deputy shows a read-only
+   dashboard if the master is gone for long.
+5. Master audit log: every remote command recorded with who, when,
+   which worker, and result.
+6. Temporary guest profile: expires by itself after X days, for
+   borrowed computers.
+7. Duplicate worker detection: same name/identity twice warns on
+   the dashboard.
+8. Daily master tray summary: total hashrate, workers online,
+   estimated XMR for the day, once a day.
