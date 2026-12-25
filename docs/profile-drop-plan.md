@@ -199,3 +199,22 @@ mining to another pool.
 
 With this chapter the plan is mature. Remaining owner decision:
 build Phase 1 profile now, or real Windows test first.
+
+## Perfection pass (assistant, accepted Friday, 25 December 2026)
+
+1. Master key loss: written recovery procedure, workers never
+   locked forever, new master re-pairs with physical proof.
+2. Worker count limit and full-mesh behavior, dashboard never
+   degrades silently.
+3. Clock skew: ticket expiry and command nonce tolerate wrong
+   computer clocks.
+4. Old profile versions: new master exports, old worker imports,
+   clear rejection or migration, never half-applied.
+5. Dashboard privacy: computer names and worker labels limited in
+   what reaches Iroh relays.
+6. Worker on office/campus network: strict proxy/firewall, mesh
+   failure reason clear on dashboard, local mining keeps running.
+7. Dashboard load test: 50 fake workers, dashboard stays light,
+   master memory does not leak.
+8. UI language stays English per repo rule; worker labels free in
+   any language.
