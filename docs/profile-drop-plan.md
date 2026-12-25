@@ -95,3 +95,25 @@ mining to another pool.
   gone, CI green, Windows spot-check recorded.
 - Phase 2: same flow additionally joins the mesh with no manual
   pairing, ticket replay proven rejected.
+
+## Master / worker roles (owner, Friday, 25 December 2026)
+
+- The computer that creates the profile is the **master**. A
+  computer that receives a copy of the profile is a **worker**.
+- Role is explicit in the profile (`role = "worker"` on copies;
+  the master's own config carries `role = "master"`). A worker
+  cannot mint profiles or pairing tickets; only the master can.
+- The master gets a **worker dashboard**: one window listing every
+  paired worker with online/offline, version, hashrate, profile,
+  mode, desired state, last heartbeat. Data comes over the Iroh
+  mesh control channel; before mesh lands, the dashboard shows
+  only the master itself and says so.
+- Dashboard actions stay narrow: view status, request pause/resume
+  (worker still honors its own lock and desired state), request
+  repair/update. No remote shell, no arbitrary commands, no wallet
+  change from the dashboard.
+- Workers show their master and mesh state in the status window,
+  so a worker is never silently controlled: membership is visible
+  and removable locally (leave mesh, lock required).
+- One master per mesh in v1. Master loss = workers keep mining
+  with last config; a new master requires re-pairing, by design.
