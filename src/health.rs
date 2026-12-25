@@ -241,6 +241,22 @@ mod tests {
     }
 
     #[test]
+    fn append_log_flattens_and_rotates() {
+        // Multi-line events become one line; a full log rotates once.
+        let base = temp_base("log");
+        append_log(&base, "panic: line one\nline two");
+        let text = fs::read_to_string(base.join("logs/health.log")).unwrap();
+        assert_eq!(text.lines().count(), 1);
+        assert!(text.contains("line one line two"));
+        fs::write(base.join("logs/health.log"), vec![b'x'; MAX_LOG_BYTES as usize]).unwrap();
+        append_log(&base, "after rotate");
+        assert!(base.join("logs/health.log.1").exists());
+        let text = fs::read_to_string(base.join("logs/health.log")).unwrap();
+        assert!(text.contains("after rotate"));
+        let _ = fs::remove_dir_all(base);
+    }
+
+    #[test]
     fn heartbeat_age_is_readable() {
         // A fresh heartbeat has a small age and contains no secrets.
         let base = temp_base("heartbeat");

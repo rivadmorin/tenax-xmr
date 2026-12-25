@@ -745,6 +745,20 @@ mod tests {
     }
 
     #[test]
+    fn error_paths_never_panic() {
+        // Garbage API bodies parse to empty status, not a panic.
+        let status = parse_summary("not json at all");
+        assert_eq!(status.hashrate_hs, None);
+        assert_eq!(parse_summary("").uptime_secs, None);
+        // Truncated and oversized chunks stop cleanly.
+        assert_eq!(dechunk("5\r\nhel"), "");
+        assert_eq!(dechunk("ffffffff\r\nx"), "");
+        assert_eq!(dechunk(""), "");
+        // Fetching a dead port errors fast instead of hanging.
+        assert!(fetch_status(1, "token").is_err());
+    }
+
+    #[test]
     fn single_instance_lock() {
         // A second lock is rejected while the first lives, and may be
         // taken again after Drop releases it.
