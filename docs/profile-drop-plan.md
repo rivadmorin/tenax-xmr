@@ -287,3 +287,19 @@ build Phase 1 profile now, or real Windows test first.
   dashboard opens/closes without leaking, mining unaffected while
   dashboard is open, DPI 125-150% checked.
 - Fallback if gates fail: native dashboard, same wireframe.
+
+## Auto profile (owner, Friday, 25 December 2026)
+
+- New profile choice **Auto** beside Eco/Balanced/Max, in wizard,
+  export profile, and dashboard per worker.
+- Auto decides thread count from measured hardware: physical
+  cores, L3 cache per thread (~2 MB RandomX), free RAM for the
+  dataset, laptop vs desktop, battery state.
+- Auto also follows activity: user active = Eco level, idle =
+  Balanced, away/locked = Max within the hardware ceiling.
+  Thread changes go through the XMRig API live, no restart;
+  unconfirmed change falls back to restart.
+- Thermal guard: sustained high temperature steps Auto down one
+  level; recovery steps back up slowly, never oscillates fast.
+- Dashboard shows Auto's current effective level per worker, so
+  the choice is never a black box. Manual profiles unchanged.
